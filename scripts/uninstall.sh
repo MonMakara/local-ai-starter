@@ -25,7 +25,7 @@ printf "  [1] Stop & remove containers only (KEEPS chat history & downloaded mod
 printf "  [2] Stop & remove containers AND local-ai-starter Docker volumes (DELETES data)\n"
 printf "  [3] Cancel\n"
 printf "Choose [1/2/3] (default 3): "
-read -r choice
+read -r choice || choice="3"
 
 case "${choice:-3}" in
   1)
@@ -34,7 +34,7 @@ case "${choice:-3}" in
     ;;
   2)
     printf "Type DELETE to confirm removing local-ai-starter Docker volumes: "
-    read -r confirm
+    read -r confirm || confirm=""
     if [ "$confirm" = "DELETE" ]; then
       (cd "$REPO_ROOT" && docker compose down -v)
       ok "Removed local-ai-starter containers and project volumes."

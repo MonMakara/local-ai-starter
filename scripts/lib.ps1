@@ -72,6 +72,8 @@ function Get-HardwareInfo {
 
     $nvidiaSmi = Get-Command "nvidia-smi" -ErrorAction SilentlyContinue
     if ($nvidiaSmi) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
         try {
             $smiLines = & $nvidiaSmi.Source --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null
             $bestMb = 0
@@ -99,6 +101,8 @@ function Get-HardwareInfo {
             }
         } catch {
             # Ignore nvidia-smi errors and fall back cleanly
+        } finally {
+            $ErrorActionPreference = $prevEap
         }
     }
 
@@ -134,21 +138,38 @@ function Test-DockerReady {
         return $false
     }
 
-    & docker info *> $null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Err "Docker is installed, but Docker Desktop is not running."
-        Write-Info "Start Docker Desktop from the Start Menu and wait until it shows 'Engine running'."
-        return $false
-    }
+    # Temporarily relax ErrorActionPreference so Windows PowerShell 5.1 does not
+    # turn native command stderr into a terminating NativeCommandError.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & docker info 2>&1 | Out-Null
+        $infoExit = $LASTEXITCODE
+        if ($infoExit -ne 0) {
+            Write-Err "Docker is installed, but Docker Desktop is not running."
+            Write-Info "Start Docker Desktop from the Start Menu and wait until it shows 'Engine running'."
+            return $false
+        }
 
-    & docker compose version *> $null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Err "Docker Compose v2 ('docker compose') is not available."
-        Write-Info "Update Docker Desktop to the latest version."
-        return $false
+        & docker compose version 2>&1 | Out-Null
+        $composeExit = $LASTEXITCODE
+        if ($composeExit -ne 0) {
+            Write-Err "Docker Compose v2 ('docker compose') is not available."
+            Write-Info "Update Docker Desktop to the latest version."
+            return $false
+        }
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 
     return $true
+}
+
+function Test-ValidPort {
+    param([string]$Value)
+    if ($Value -notmatch "^\d+$") { return $false }
+    $num = [int]$Value
+    return ($num -ge 1024 -and $num -le 65535)
 }
 
 function Test-PortInUse {
@@ -244,21 +265,27 @@ function Invoke-OllamaCmd {
         }
     }
 
-    if ($mode -eq "host") {
-        $ollamaCmd = Get-Command "ollama" -ErrorAction SilentlyContinue
-        if (-not $ollamaCmd) {
-            Write-Err "OLLAMA_MODE=host is configured, but 'ollama' CLI was not found on PATH."
-            return $false
-        }
-        & $ollamaCmd.Source @OllamaArgs
-        return ($LASTEXITCODE -eq 0)
-    } else {
-        Push-Location $RepoRoot
-        try {
-            & docker compose exec ollama ollama @OllamaArgs
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if ($mode -eq "host") {
+            $ollamaCmd = Get-Command "ollama" -ErrorAction SilentlyContinue
+            if (-not $ollamaCmd) {
+                Write-Err "OLLAMA_MODE=host is configured, but 'ollama' CLI was not found on PATH."
+                return $false
+            }
+            & $ollamaCmd.Source @OllamaArgs | Out-Host
             return ($LASTEXITCODE -eq 0)
-        } finally {
-            Pop-Location
+        } else {
+            Push-Location $RepoRoot
+            try {
+                & docker compose exec ollama ollama @OllamaArgs | Out-Host
+                return ($LASTEXITCODE -eq 0)
+            } finally {
+                Pop-Location
+            }
         }
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 }

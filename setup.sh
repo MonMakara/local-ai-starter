@@ -108,11 +108,25 @@ WEBUI_BIND_ADDR="127.0.0.1"
 OLLAMA_BIND_ADDR="127.0.0.1"
 
 HOST_OLLAMA_UP=0
-if is_ollama_responding "http://127.0.0.1:11434"; then
+OWN_OLLAMA_RUNNING=0
+EXISTING_OLLAMA_PORT=""
+if [ -f "$ENV_FILE" ]; then
+  EXISTING_OLLAMA_PORT="$(read_env_value "$ENV_FILE" "OLLAMA_PORT" || true)"
+  if command -v docker >/dev/null 2>&1 && (cd "$SCRIPT_DIR" && docker compose ps --status running --services 2>/dev/null | grep -qx "ollama"); then
+    OWN_OLLAMA_RUNNING=1
+  fi
+fi
+
+if [ "$OWN_OLLAMA_RUNNING" -eq 0 ] && is_ollama_responding "http://127.0.0.1:11434"; then
   HOST_OLLAMA_UP=1
 fi
 
-if [ "$OS_TYPE" = "macos" ]; then
+if [ "$OWN_OLLAMA_RUNNING" -eq 1 ]; then
+  OLLAMA_MODE="docker"
+  OLLAMA_PORT="${EXISTING_OLLAMA_PORT:-11434}"
+  OLLAMA_BASE_URL="http://ollama:11434"
+  ok "Keeping existing local-ai-starter Docker Ollama on port ${OLLAMA_PORT}."
+elif [ "$OS_TYPE" = "macos" ]; then
   info "macOS detected: Open WebUI runs in Docker while native macOS Ollama provides Metal GPU speed."
   OLLAMA_MODE="host"
   COMPOSE_FILE="compose/host-ollama-macos.yml"
@@ -137,7 +151,7 @@ else
       printf "  [1] Reuse your existing host Ollama at 127.0.0.1:11434 (Recommended — zero duplicate models)\n"
       printf "  [2] Run a separate isolated Docker Ollama container on a different port\n"
       printf "Choose [1/2] (default 1): "
-      read -r ollama_choice
+      read -r ollama_choice || ollama_choice=""
       ollama_choice="${ollama_choice:-1}"
       if [ "$ollama_choice" = "2" ]; then
         OLLAMA_MODE="docker"
@@ -155,44 +169,56 @@ else
     OLLAMA_PORT="$(find_next_free_port 11435)"
     warn "Port 11434 is used by another process. Docker Ollama will use 127.0.0.1:${OLLAMA_PORT}."
   fi
+fi
 
-  # If running Ollama in Docker on Linux, check GPU passthrough safely
-  if [ "$OLLAMA_MODE" = "docker" ]; then
-    if [ "$GPU_VENDOR" = "nvidia" ]; then
-      if check_docker_nvidia_support; then
-        COMPOSE_FILE="docker-compose.yml:compose/nvidia.yml"
-        ok "NVIDIA Docker GPU runtime detected — enabling compose/nvidia.yml."
+# If running Ollama in Docker on Linux, check GPU passthrough safely
+if [ "$OS_TYPE" != "macos" ] && [ "$OLLAMA_MODE" = "docker" ]; then
+  if [ "$GPU_VENDOR" = "nvidia" ]; then
+    if check_docker_nvidia_support; then
+      COMPOSE_FILE="docker-compose.yml:compose/nvidia.yml"
+      ok "NVIDIA Docker GPU runtime detected — enabling compose/nvidia.yml."
+    else
+      warn "NVIDIA GPU (${GPU_NAME}) found on host, but Docker NVIDIA runtime was NOT detected!"
+      printf "\nTo enable GPU inside Docker on Linux, install NVIDIA Container Toolkit:\n"
+      printf "  https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html\n"
+      printf "  Then run: sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker\n\n"
+      if [ "$DRY_RUN" -eq 1 ]; then
+        info "[Dry-Run] Would offer to exit & install GPU toolkit, or continue in CPU mode."
       else
-        warn "NVIDIA GPU (${GPU_NAME}) found on host, but Docker NVIDIA runtime was NOT detected!"
-        printf "\nTo enable GPU inside Docker on Linux, install NVIDIA Container Toolkit:\n"
-        printf "  https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html\n"
-        printf "  Then run: sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker\n\n"
-        if [ "$DRY_RUN" -eq 1 ]; then
-          info "[Dry-Run] Would offer to exit & install GPU toolkit, or continue in CPU mode."
-        else
-          printf "  [1] Exit now so I can install NVIDIA Container Toolkit (Recommended)\n"
-          printf "  [2] Continue in CPU-only mode for now\n"
-          printf "Choose [1/2] (default 1): "
-          read -r gpu_choice
-          gpu_choice="${gpu_choice:-1}"
-          if [ "$gpu_choice" != "2" ]; then
-            info "Exiting cleanly. Re-run ./setup.sh after restarting Docker."
-            exit 0
-          fi
-          COMPOSE_FILE="docker-compose.yml"
-          RECOMMENDED_PRESET="cpu-only"
-          warn "Continuing in CPU-only mode."
+        printf "  [1] Exit now so I can install NVIDIA Container Toolkit (Recommended)\n"
+        printf "  [2] Continue in CPU-only mode for now\n"
+        printf "Choose [1/2] (default 1): "
+        read -r gpu_choice || gpu_choice=""
+        gpu_choice="${gpu_choice:-1}"
+        if [ "$gpu_choice" != "2" ]; then
+          info "Exiting cleanly. Re-run ./setup.sh after restarting Docker."
+          exit 0
         fi
+        COMPOSE_FILE="docker-compose.yml"
+        RECOMMENDED_PRESET="cpu-only"
+        warn "Continuing in CPU-only mode."
       fi
-    elif [ "$GPU_VENDOR" = "amd" ]; then
-      COMPOSE_FILE="docker-compose.yml:compose/amd.yml"
-      ok "AMD ROCm device detected — enabling compose/amd.yml."
     fi
+  elif [ "$GPU_VENDOR" = "amd" ]; then
+    COMPOSE_FILE="docker-compose.yml:compose/amd.yml"
+    ok "AMD ROCm device detected — enabling compose/amd.yml."
   fi
 fi
 
-# Check WebUI port 3000
-if is_port_in_use "$WEBUI_PORT"; then
+# Check WebUI port (handle re-runs cleanly if our own container already holds EXISTING_WEBUI_PORT)
+EXISTING_WEBUI_PORT=""
+OWN_WEBUI_RUNNING=0
+if [ -f "$ENV_FILE" ]; then
+  EXISTING_WEBUI_PORT="$(read_env_value "$ENV_FILE" "WEBUI_PORT" || true)"
+  if command -v docker >/dev/null 2>&1 && (cd "$SCRIPT_DIR" && docker compose ps --status running --services 2>/dev/null | grep -qx "open-webui"); then
+    OWN_WEBUI_RUNNING=1
+  fi
+fi
+
+if [ "$OWN_WEBUI_RUNNING" -eq 1 ] && [ -n "$EXISTING_WEBUI_PORT" ]; then
+  WEBUI_PORT="$EXISTING_WEBUI_PORT"
+  ok "Keeping existing local-ai-starter Open WebUI port: ${WEBUI_PORT}"
+elif is_port_in_use "$WEBUI_PORT"; then
   SUGGESTED_PORT="$(find_next_free_port 3001)"
   if is_webui_responding "http://127.0.0.1:${WEBUI_PORT}"; then
     warn "Port ${WEBUI_PORT} already has a running Open WebUI instance!"
@@ -203,9 +229,21 @@ if is_port_in_use "$WEBUI_PORT"; then
   if [ "$DRY_RUN" -eq 1 ]; then
     WEBUI_PORT="$SUGGESTED_PORT"
   else
-    printf "Enter Open WebUI port (default %s): " "$SUGGESTED_PORT"
-    read -r custom_port
-    WEBUI_PORT="${custom_port:-$SUGGESTED_PORT}"
+    while true; do
+      printf "Enter Open WebUI port 1024-65535 (default %s): " "$SUGGESTED_PORT"
+      read -r custom_port || custom_port=""
+      custom_port="${custom_port:-$SUGGESTED_PORT}"
+      if ! is_valid_port "$custom_port"; then
+        warn "Invalid port '${custom_port}'. Please enter a number between 1024 and 65535."
+        continue
+      fi
+      if is_port_in_use "$custom_port"; then
+        warn "Port ${custom_port} is already in use. Please choose another port."
+        continue
+      fi
+      WEBUI_PORT="$custom_port"
+      break
+    done
   fi
 else
   ok "Port ${WEBUI_PORT} is free for Open WebUI."
@@ -226,7 +264,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   printf "  [5] vram-24gb-plus — 24 GB+ VRAM GPU (32K context, 2 parallel slots)\n"
   printf "  [6] apple-silicon  — macOS Apple Silicon (Metal Unified Memory)\n"
   printf "Press Enter to accept recommended [%s], or pick 1-6: " "$RECOMMENDED_PRESET"
-  read -r preset_choice
+  read -r preset_choice || preset_choice=""
   case "${preset_choice:-}" in
     1) PRESET_KEY="cpu-only" ;;
     2) PRESET_KEY="vram-4-6gb" ;;

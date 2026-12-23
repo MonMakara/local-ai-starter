@@ -43,7 +43,9 @@ fi
 
 # Show already-installed models if Ollama is reachable
 OLLAMA_PORT="$(read_env_value "${REPO_ROOT}/.env" "OLLAMA_PORT" 2>/dev/null || echo "11434")"
+OLLAMA_READY=0
 if is_ollama_responding "http://127.0.0.1:${OLLAMA_PORT}"; then
+  OLLAMA_READY=1
   printf "\n%bCurrently installed models:%b\n" "$C_BOLD" "$C_RESET"
   run_ollama_cmd "$REPO_ROOT" list 2>/dev/null | sed 's/^/  /' || true
 fi
@@ -86,6 +88,12 @@ if [ "$LIST_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+if [ "$OLLAMA_READY" -eq 0 ]; then
+  warn "Ollama is not responding at http://127.0.0.1:${OLLAMA_PORT}."
+  info "Start your stack first ('docker compose up -d' or start native Ollama), then re-run ./scripts/select-model.sh."
+  exit 1
+fi
+
 pull_one_model() {
   local tag="$1"
   local size_gb="${2:-0}"
@@ -94,7 +102,7 @@ pull_one_model() {
   if [ "$fit" = "LARGE" ]; then
     warn "${tag} exceeds your detected hardware budget and may run very slowly or fail to load."
     printf "Continue downloading %s anyway? [y/N]: " "$tag"
-    read -r confirm_large
+    read -r confirm_large || confirm_large="n"
     case "${confirm_large:-n}" in
       y|Y|yes|YES) ;;
       *) info "Skipped ${tag}."; return 0 ;;
@@ -109,7 +117,7 @@ pull_one_model() {
   if [ "$free_gb" -gt 0 ] && [ "$size_gb" != "0" ] && [ "$free_gb" -lt "$need_gb" ]; then
     warn "Low disk space: ~${free_gb} GB free, recommended at least ${need_gb} GB for ${tag}."
     printf "Proceed anyway? [y/N]: "
-    read -r confirm_disk
+    read -r confirm_disk || confirm_disk="n"
     case "${confirm_disk:-n}" in
       y|Y|yes|YES) ;;
       *) info "Skipped ${tag}."; return 0 ;;
@@ -128,9 +136,10 @@ printf "\nOptions:\n"
 printf "  Enter model numbers separated by commas (example: 5,7,16)\n"
 printf "  [C] Download a custom model tag from https://ollama.com/library\n"
 printf "  [R] Remove an installed model\n"
+printf "  [U] Unload a loaded model from GPU VRAM (ollama stop)\n"
 printf "  [S] Skip / Done\n"
 printf "Your selection: "
-read -r selection
+read -r selection || selection="S"
 
 case "${selection:-S}" in
   s|S|q|Q|"")
@@ -139,7 +148,8 @@ case "${selection:-S}" in
     ;;
   c|C)
     printf "Enter exact Ollama model tag (e.g., mistral:7b or phi4:14b): "
-    read -r custom_tag
+    read -r custom_tag || custom_tag=""
+    custom_tag="$(printf "%s" "$custom_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -n "$custom_tag" ]; then
       pull_one_model "$custom_tag" "0" "CUSTOM"
     fi
@@ -147,17 +157,30 @@ case "${selection:-S}" in
     ;;
   r|R)
     printf "Enter exact installed model tag to remove: "
-    read -r rm_tag
+    read -r rm_tag || rm_tag=""
+    rm_tag="$(printf "%s" "$rm_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -n "$rm_tag" ]; then
       run_ollama_cmd "$REPO_ROOT" rm "$rm_tag" && ok "Removed ${rm_tag}." || err "Could not remove ${rm_tag}."
     fi
     exit 0
     ;;
+  u|U)
+    printf "\nCurrently loaded models:\n"
+    run_ollama_cmd "$REPO_ROOT" ps 2>/dev/null | sed 's/^/  /' || true
+    printf "Enter exact model tag to unload from VRAM: "
+    read -r stop_tag || stop_tag=""
+    stop_tag="$(printf "%s" "$stop_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    if [ -n "$stop_tag" ]; then
+      run_ollama_cmd "$REPO_ROOT" stop "$stop_tag" && ok "Unloaded ${stop_tag} from VRAM." || err "Could not unload ${stop_tag}."
+    fi
+    exit 0
+    ;;
   *)
+    PICKS=()
     IFS=',' read -r -a PICKS <<EOF
 $selection
 EOF
-    for raw in "${PICKS[@]}"; do
+    for raw in ${PICKS[@]+"${PICKS[@]}"}; do
       num="$(printf "%s" "$raw" | tr -dc '0-9')"
       if [ -n "$num" ] && [ "$num" -ge 1 ] && [ "$num" -le "$COUNT" ] 2>/dev/null; then
         pull_one_model "${TAGS[num]}" "${SIZES[num]}" "${FITS[num]}"

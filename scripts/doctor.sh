@@ -32,10 +32,20 @@ else
   check_warn "Low free disk space: ~${FREE_GB} GB (recommend at least 10 GB free)"
 fi
 
-# 3. Docker
+# 3. Docker & .env Pre-read
+ENV_FILE="${REPO_ROOT}/.env"
+OLLAMA_PORT="11434"
+WEBUI_PORT="3000"
+OLLAMA_MODE="unknown"
+if [ -f "$ENV_FILE" ]; then
+  OLLAMA_PORT="$(read_env_value "$ENV_FILE" "OLLAMA_PORT" || echo "11434")"
+  WEBUI_PORT="$(read_env_value "$ENV_FILE" "WEBUI_PORT" || echo "3000")"
+  OLLAMA_MODE="$(read_env_value "$ENV_FILE" "OLLAMA_MODE" || echo "docker")"
+fi
+
 if check_docker; then
   check_pass "Docker daemon and Compose v2 are operational."
-  if [ "$OS_TYPE" = "linux" ] && [ "$GPU_VENDOR" = "nvidia" ]; then
+  if [ "$OS_TYPE" = "linux" ] && [ "$GPU_VENDOR" = "nvidia" ] && [ "$OLLAMA_MODE" != "host" ]; then
     if check_docker_nvidia_support; then
       check_pass "Docker NVIDIA GPU runtime is available."
     else
@@ -47,16 +57,8 @@ else
 fi
 
 # 4. .env Configuration Audit
-ENV_FILE="${REPO_ROOT}/.env"
-OLLAMA_PORT="11434"
-WEBUI_PORT="3000"
-OLLAMA_MODE="host"
-
 if [ -f "$ENV_FILE" ]; then
   check_pass "Found local configuration: ${ENV_FILE}"
-  OLLAMA_PORT="$(read_env_value "$ENV_FILE" "OLLAMA_PORT" || echo "11434")"
-  WEBUI_PORT="$(read_env_value "$ENV_FILE" "WEBUI_PORT" || echo "3000")"
-  OLLAMA_MODE="$(read_env_value "$ENV_FILE" "OLLAMA_MODE" || echo "docker")"
   WEBUI_BIND="$(read_env_value "$ENV_FILE" "WEBUI_BIND_ADDR" || echo "127.0.0.1")"
   NO_CLOUD="$(read_env_value "$ENV_FILE" "OLLAMA_NO_CLOUD" || echo "0")"
   SECRET_KEY="$(read_env_value "$ENV_FILE" "WEBUI_SECRET_KEY" || echo "")"

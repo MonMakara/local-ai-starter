@@ -89,7 +89,30 @@ $webuiPort = 3000
 $webuiBindAddr = "127.0.0.1"
 $ollamaBindAddr = "127.0.0.1"
 
-if (Test-OllamaResponding -BaseUrl "http://127.0.0.1:11434") {
+$ownOllamaRunning = $false
+$existingOllamaPort = $null
+if (Test-Path -LiteralPath $EnvFile) {
+    $existingOllamaPort = Read-EnvValue -EnvFile $EnvFile -Key "OLLAMA_PORT"
+    if ($dockerOk) {
+        Push-Location $RepoRoot
+        try {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $runningSvcs = & docker compose ps --status running --services 2>$null
+            $ErrorActionPreference = $prevEap
+            if ($runningSvcs -contains "ollama") { $ownOllamaRunning = $true }
+        } finally {
+            Pop-Location
+        }
+    }
+}
+
+if ($ownOllamaRunning) {
+    $ollamaMode = "docker"
+    if ($existingOllamaPort -match "^\d+$") { $ollamaPort = [int]$existingOllamaPort }
+    $ollamaBaseUrl = "http://ollama:11434"
+    Write-Ok "Keeping existing local-ai-starter Docker Ollama on port $ollamaPort."
+} elseif (Test-OllamaResponding -BaseUrl "http://127.0.0.1:11434") {
     Write-Ok "Existing Ollama server detected on http://127.0.0.1:11434!"
     if ($DryRun) {
         Write-Info "[Dry-Run] Would offer: (1) Reuse existing host Ollama or (2) Isolated Docker Ollama on free port."
@@ -125,7 +148,28 @@ if ($ollamaMode -eq "docker" -and $hw.GpuVendor -eq "nvidia") {
     Write-Ok "NVIDIA GPU detected — enabling compose/nvidia.yml (uses Docker Desktop WSL2 GPU passthrough)."
 }
 
-if (Test-PortInUse -Port $webuiPort) {
+$existingWebUiPort = $null
+$ownWebUiRunning = $false
+if (Test-Path -LiteralPath $EnvFile) {
+    $existingWebUiPort = Read-EnvValue -EnvFile $EnvFile -Key "WEBUI_PORT"
+    if ($dockerOk) {
+        Push-Location $RepoRoot
+        try {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $runningSvcs = & docker compose ps --status running --services 2>$null
+            $ErrorActionPreference = $prevEap
+            if ($runningSvcs -contains "open-webui") { $ownWebUiRunning = $true }
+        } finally {
+            Pop-Location
+        }
+    }
+}
+
+if ($ownWebUiRunning -and ($existingWebUiPort -match "^\d+$")) {
+    $webuiPort = [int]$existingWebUiPort
+    Write-Ok "Keeping existing local-ai-starter Open WebUI port: $webuiPort"
+} elseif (Test-PortInUse -Port $webuiPort) {
     $suggestedPort = Get-NextFreePort -StartPort 3001
     if (Test-WebUiResponding -BaseUrl "http://127.0.0.1:$webuiPort") {
         Write-Warn "Port $webuiPort already has a running Open WebUI instance!"
@@ -136,8 +180,20 @@ if (Test-PortInUse -Port $webuiPort) {
     if ($DryRun) {
         $webuiPort = $suggestedPort
     } else {
-        $customPort = Read-Host "Enter Open WebUI port (default $suggestedPort)"
-        if ($customPort -match "^\d+$") { $webuiPort = [int]$customPort } else { $webuiPort = $suggestedPort }
+        while ($true) {
+            $customPort = Read-Host "Enter Open WebUI port 1024-65535 (default $suggestedPort)"
+            if ([string]::IsNullOrWhiteSpace($customPort)) { $customPort = "$suggestedPort" }
+            if (-not (Test-ValidPort -Value $customPort)) {
+                Write-Warn "Invalid port '$customPort'. Please enter a number between 1024 and 65535."
+                continue
+            }
+            if (Test-PortInUse -Port ([int]$customPort)) {
+                Write-Warn "Port $customPort is already in use. Please choose another port."
+                continue
+            }
+            $webuiPort = [int]$customPort
+            break
+        }
     }
 } else {
     Write-Ok "Port $webuiPort is free for Open WebUI."

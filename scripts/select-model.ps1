@@ -33,7 +33,8 @@ if ($hw.VramGb -gt 0) {
 
 $ollamaPort = Read-EnvValue -EnvFile (Join-Path $RepoRoot ".env") -Key "OLLAMA_PORT"
 if (-not $ollamaPort) { $ollamaPort = "11434" }
-if (Test-OllamaResponding -BaseUrl "http://127.0.0.1:$ollamaPort") {
+$ollamaReady = Test-OllamaResponding -BaseUrl "http://127.0.0.1:$ollamaPort"
+if ($ollamaReady) {
     Write-Host ""
     Write-Host "Currently installed models:" -ForegroundColor Cyan
     Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("list") | Out-Null
@@ -73,6 +74,12 @@ Write-Host ""
 Write-Host "  Legend: [FIT] = full GPU speed  |  [TIGHT] = may reduce speed/context  |  [LARGE] = exceeds detected VRAM"
 
 if ($List) { exit 0 }
+
+if (-not $ollamaReady) {
+    Write-Warn "Ollama is not responding at http://127.0.0.1:$ollamaPort."
+    Write-Info "Start your stack first ('docker compose up -d' or start native Ollama), then re-run .\scripts\select-model.bat."
+    exit 1
+}
 
 function Pull-OneModel {
     param(
@@ -114,6 +121,7 @@ Write-Host "Options:"
 Write-Host "  Enter model numbers separated by commas (example: 5,7,16)"
 Write-Host "  [C] Download a custom model tag from https://ollama.com/library"
 Write-Host "  [R] Remove an installed model"
+Write-Host "  [U] Unload a loaded model from GPU VRAM (ollama stop)"
 Write-Host "  [S] Skip / Done"
 $selection = Read-Host "Your selection"
 
@@ -134,7 +142,19 @@ if ($selection -in @("r", "R")) {
     $rmTag = Read-Host "Enter exact installed model tag to remove"
     if (-not [string]::IsNullOrWhiteSpace($rmTag)) {
         $ok = Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("rm", $rmTag.Trim())
-        if ($ok) { Write-Ok "Removed $rmTag." } else { Write-Err "Could not remove $rmTag." }
+        if ($ok) { Write-Ok "Removed $($rmTag.Trim())." } else { Write-Err "Could not remove $($rmTag.Trim())." }
+    }
+    exit 0
+}
+
+if ($selection -in @("u", "U")) {
+    Write-Host ""
+    Write-Host "Currently loaded models:" -ForegroundColor Cyan
+    Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("ps") | Out-Null
+    $stopTag = Read-Host "Enter exact model tag to unload from VRAM"
+    if (-not [string]::IsNullOrWhiteSpace($stopTag)) {
+        $ok = Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("stop", $stopTag.Trim())
+        if ($ok) { Write-Ok "Unloaded $($stopTag.Trim()) from VRAM." } else { Write-Err "Could not unload $($stopTag.Trim())." }
     }
     exit 0
 }

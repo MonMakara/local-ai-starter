@@ -227,7 +227,8 @@ check_docker_nvidia_support() {
   if printf "%s" "$runtimes" | grep -qi "nvidia"; then
     return 0
   fi
-  if command -v nvidia-ctk >/dev/null 2>&1 || command -v nvidia-container-runtime >/dev/null 2>&1; then
+  # Check Container Device Interface (CDI) config for modern NVIDIA Container Toolkit
+  if [ -f /etc/cdi/nvidia.yaml ] || [ -f /var/run/cdi/nvidia.yaml ]; then
     return 0
   fi
   # Check WSL2 Docker Desktop integration (Linux inside WSL2)
@@ -235,6 +236,14 @@ check_docker_nvidia_support() {
     return 0
   fi
   return 1
+}
+
+is_valid_port() {
+  local p="$1"
+  case "$p" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$p" -ge 1024 ] && [ "$p" -le 65535 ]
 }
 
 # --- Port & Endpoint Checks ---------------------------------------------------
