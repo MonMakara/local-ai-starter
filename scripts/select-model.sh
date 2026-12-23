@@ -53,7 +53,7 @@ SIZES=()
 FITS=()
 COUNT=0
 
-while IFS=$'\t' read -r idx tag name category size_gb min_vram rec_vram min_ram desc; do
+while IFS=$'\t' read -r _ tag _ category size_gb min_vram rec_vram min_ram desc; do
   [ -z "$tag" ] && continue
   fit="$(compute_fit_label "$min_vram" "$rec_vram" "$min_ram")"
   COUNT=$(( COUNT + 1 ))
@@ -160,7 +160,11 @@ case "${selection:-S}" in
     read -r rm_tag || rm_tag=""
     rm_tag="$(printf "%s" "$rm_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -n "$rm_tag" ]; then
-      run_ollama_cmd "$REPO_ROOT" rm "$rm_tag" && ok "Removed ${rm_tag}." || err "Could not remove ${rm_tag}."
+      if run_ollama_cmd "$REPO_ROOT" rm "$rm_tag"; then
+        ok "Removed ${rm_tag}."
+      else
+        err "Could not remove ${rm_tag}."
+      fi
     fi
     exit 0
     ;;
@@ -171,7 +175,11 @@ case "${selection:-S}" in
     read -r stop_tag || stop_tag=""
     stop_tag="$(printf "%s" "$stop_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -n "$stop_tag" ]; then
-      run_ollama_cmd "$REPO_ROOT" stop "$stop_tag" && ok "Unloaded ${stop_tag} from VRAM." || err "Could not unload ${stop_tag}."
+      if run_ollama_cmd "$REPO_ROOT" stop "$stop_tag"; then
+        ok "Unloaded ${stop_tag} from VRAM."
+      else
+        err "Could not unload ${stop_tag}."
+      fi
     fi
     exit 0
     ;;

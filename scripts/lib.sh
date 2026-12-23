@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034
 # ==============================================================================
 # local-ai-starter — Shared Shell Library (Bash 3.2+ compatible for macOS/Linux)
 # ==============================================================================
+# Note: SC2034 is disabled file-wide because this library intentionally defines
+# shared UI constants and hardware variables consumed by sourcing scripts.
 
 # --- Terminal Capabilities (Color + UTF-8 Detection) --------------------------
 USE_COLOR=0
@@ -580,7 +583,7 @@ run_ollama_cmd() {
     fi
   else
     (
-      cd "$repo_root"
+      cd "$repo_root" || exit 1
       if [ -t 1 ]; then
         docker compose exec ollama ollama "$@"
       else
