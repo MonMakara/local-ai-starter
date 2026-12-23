@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-23",
+  "notes": "VRAM requirements include approximate KV cache overhead at default preset context lengths. All tags are official Ollama library tags (https://ollama.com/library).",
+  "models": [
+    {
+      "id": "llama3.2-1b",
+      "tag": "llama3.2:1b",
+      "name": "Llama 3.2 1B",
+      "category": "Fast / Light",
+      "size_gb": 1.3,
+      "min_vram_gb": 2,
+      "recommended_vram_gb": 4,
+      "min_ram_gb": 4,
+      "description": "Ultra-lightweight model for older laptops, CPU-only setups, and instant replies."
+    },
+    {
+      "id": "qwen2.5-3b",
+      "tag": "qwen2.5:3b",
+      "name": "Qwen 2.5 3B",
+      "category": "Fast / Light",
+      "size_gb": 1.9,
+      "min_vram_gb": 3,
+      "recommended_vram_gb": 4,
+      "min_ram_gb": 6,
+      "description": "Fast multilingual chat model that runs smoothly on CPUs and 4 GB GPUs."
+    },
+    {
+      "id": "llama3.2-3b",
+      "tag": "llama3.2:3b",
+      "name": "Llama 3.2 3B",
+      "category": "Fast / Light",
+      "size_gb": 2.0,
+      "min_vram_gb": 3,
+      "recommended_vram_gb": 4,
+      "min_ram_gb": 6,
+      "description": "Great balance of speed and quality for CPU-only machines and 4-6 GB GPUs."
+    },
+    {
+      "id": "gemma3-4b",
+      "tag": "gemma3:4b",
+      "name": "Gemma 3 4B",
+      "category": "Vision + Chat",
+      "size_gb": 3.3,
+      "min_vram_gb": 4,
+      "recommended_vram_gb": 6,
+      "min_ram_gb": 8,
+      "description": "Compact multimodal model supporting both text chat and image understanding."
+    },
+    {
+      "id": "qwen3.5-9b",
+      "tag": "qwen3.5:9b-q4_K_M",
+      "name": "Qwen 3.5 9B (Q4_K_M)",
+      "category": "General Chat",
+      "size_gb": 6.6,
+      "min_vram_gb": 7,
+      "recommended_vram_gb": 8,
+      "min_ram_gb": 12,
+      "description": "Strong all-round assistant — fits 100% on 8 GB VRAM with Flash Attention + Q8 KV cache."
+    },
+    {
+      "id": "llama3.1-8b",
+      "tag": "llama3.1:8b",
+      "name": "Llama 3.1 8B",
+      "category": "General Chat",
+      "size_gb": 4.9,
+      "min_vram_gb": 6,
+      "recommended_vram_gb": 8,
+      "min_ram_gb": 10,
+      "description": "Reliable general-purpose 8B model with extra headroom on 8 GB VRAM GPUs."
+    },
+    {
+      "id": "qwen2.5-coder-7b",
+      "tag": "qwen2.5-coder:7b",
+      "name": "Qwen 2.5 Coder 7B",
+      "category": "Coding",
+      "size_gb": 4.7,
+      "min_vram_gb": 6,
+      "recommended_vram_gb": 8,
+      "min_ram_gb": 10,
+      "description": "Purpose-built for coding, debugging, refactoring, and explaining code on 6-8 GB GPUs."
+    },
+    {
+      "id": "deepseek-r1-8b",
+      "tag": "deepseek-r1:8b",
+      "name": "DeepSeek R1 8B",
+      "category": "Reasoning",
+      "size_gb": 4.9,
+      "min_vram_gb": 6,
+      "recommended_vram_gb": 8,
+      "min_ram_gb": 10,
+      "description": "Step-by-step chain-of-thought reasoning model for math, logic, and analysis."
+    },
+    {
+      "id": "gemma3-12b",
+      "tag": "gemma3:12b",
+      "name": "Gemma 3 12B",
+      "category": "Vision + Chat",
+      "size_gb": 8.1,
+      "min_vram_gb": 10,
+      "recommended_vram_gb": 12,
+      "min_ram_gb": 16,
+      "description": "High-quality multimodal chat and image model for 12-16 GB VRAM or 16 GB+ Apple Silicon."
+    },
+    {
+      "id": "qwen2.5-14b",
+      "tag": "qwen2.5:14b",
+      "name": "Qwen 2.5 14B",
+      "category": "General Chat",
+      "size_gb": 9.0,
+      "min_vram_gb": 11,
+      "recommended_vram_gb": 12,
+      "min_ram_gb": 16,
+      "description": "Stronger reasoning and writing quality for 12-16 GB VRAM GPUs."
+    },
+    {
+      "id": "qwen2.5-coder-14b",
+      "tag": "qwen2.5-coder:14b",
+      "name": "Qwen 2.5 Coder 14B",
+      "category": "Coding",
+      "size_gb": 9.0,
+      "min_vram_gb": 11,
+      "recommended_vram_gb": 12,
+      "min_ram_gb": 16,
+      "description": "High-accuracy local coding assistant for 12-16 GB VRAM workstations."
+    },
+    {
+      "id": "deepseek-r1-14b",
+      "tag": "deepseek-r1:14b",
+      "name": "DeepSeek R1 14B",
+      "category": "Reasoning",
+      "size_gb": 9.0,
+      "min_vram_gb": 11,
+      "recommended_vram_gb": 12,
+      "min_ram_gb": 16,
+      "description": "Capable reasoning model for complex problem solving on 12-16 GB VRAM."
+    },
+    {
+      "id": "gemma3-27b",
+      "tag": "gemma3:27b",
+      "name": "Gemma 3 27B",
+      "category": "Vision + Chat",
+      "size_gb": 17.4,
+      "min_vram_gb": 20,
+      "recommended_vram_gb": 24,
+      "min_ram_gb": 32,
+      "description": "Flagship multimodal model for 24 GB+ VRAM GPUs or 32 GB+ Apple Silicon."
+    },
+    {
+      "id": "qwen2.5-32b",
+      "tag": "qwen2.5:32b",
+      "name": "Qwen 2.5 32B",
+      "category": "General Chat",
+      "size_gb": 19.8,
+      "min_vram_gb": 22,
+      "recommended_vram_gb": 24,
+      "min_ram_gb": 32,
+      "description": "Near-frontier local assistant for 24 GB+ GPUs (RTX 3090/4090) or 36 GB+ Mac."
+    },
+    {
+      "id": "qwen2.5-coder-32b",
+      "tag": "qwen2.5-coder:32b",
+      "name": "Qwen 2.5 Coder 32B",
+      "category": "Coding",
+      "size_gb": 19.8,
+      "min_vram_gb": 22,
+      "recommended_vram_gb": 24,
+      "min_ram_gb": 32,
+      "description": "Top-tier open-weights coding model for 24 GB+ VRAM setups."
+    },
+    {
+      "id": "nomic-embed-text",
+      "tag": "nomic-embed-text",
+      "name": "Nomic Embed Text",
+      "category": "Embeddings (RAG)",
+      "size_gb": 0.3,
+      "min_vram_gb": 1,
+      "recommended_vram_gb": 1,
+      "min_ram_gb": 2,
+      "description": "Tiny, fast embedding model for chatting with PDFs and local documents in Open WebUI."
+    }
+  ]
+}

@@ -1,0 +1,411 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# local-ai-starter — Shared Shell Library (Bash 3.2+ compatible for macOS/Linux)
+# ==============================================================================
+
+# --- Colors (disabled automatically when stdout is not a TTY) -----------------
+if [ -t 1 ]; then
+  C_RESET='\033[0m'
+  C_BOLD='\033[1m'
+  C_DIM='\033[2m'
+  C_RED='\033[0;31m'
+  C_GREEN='\033[0;32m'
+  C_YELLOW='\033[0;33m'
+  C_BLUE='\033[0;34m'
+  C_CYAN='\033[0;36m'
+else
+  C_RESET=''
+  C_BOLD=''
+  C_DIM=''
+  C_RED=''
+  C_GREEN=''
+  C_YELLOW=''
+  C_BLUE=''
+  C_CYAN=''
+fi
+
+info()   { printf "%b[INFO]%b %s\n" "$C_BLUE" "$C_RESET" "$*"; }
+ok()     { printf "%b[ OK ]%b %s\n" "$C_GREEN" "$C_RESET" "$*"; }
+warn()   { printf "%b[WARN]%b %s\n" "$C_YELLOW" "$C_RESET" "$*"; }
+err()    { printf "%b[FAIL]%b %s\n" "$C_RED" "$C_RESET" "$*" >&2; }
+header() { printf "\n%b%s%b\n" "$C_BOLD$C_CYAN" "$*" "$C_RESET"; printf "%s\n" "------------------------------------------------------------------------"; }
+
+# --- Paths --------------------------------------------------------------------
+get_repo_root() {
+  local src="${BASH_SOURCE[0]}"
+  local dir
+  dir="$(cd "$(dirname "$src")/.." && pwd)"
+  printf "%s\n" "$dir"
+}
+
+# --- Safe .env Reader (never executes arbitrary shell code) -------------------
+read_env_value() {
+  local env_file="$1"
+  local key="$2"
+  local line val
+  [ -f "$env_file" ] || return 1
+  line="$(grep -E "^[[:space:]]*${key}=" "$env_file" | tail -n 1 || true)"
+  [ -n "$line" ] || return 1
+  val="${line#*=}"
+  # Strip optional surrounding single or double quotes and trailing CR
+  val="$(printf "%s" "$val" | tr -d '\r')"
+  case "$val" in
+    \"*\") val="${val#\"}"; val="${val%\"}" ;;
+    \'*\') val="${val#\'}"; val="${val%\'}" ;;
+  esac
+  printf "%s\n" "$val"
+}
+
+# --- OS & Architecture Detection ----------------------------------------------
+detect_os() {
+  local uname_s uname_m
+  uname_s="$(uname -s 2>/dev/null || echo unknown)"
+  uname_m="$(uname -m 2>/dev/null || echo unknown)"
+
+  case "$uname_s" in
+    Linux*)  OS_TYPE="linux" ;;
+    Darwin*) OS_TYPE="macos" ;;
+    *)       OS_TYPE="other" ;;
+  esac
+
+  case "$uname_m" in
+    arm64|aarch64) ARCH_TYPE="arm64" ;;
+    x86_64|amd64)  ARCH_TYPE="x86_64" ;;
+    *)             ARCH_TYPE="$uname_m" ;;
+  esac
+}
+
+# --- System RAM & GPU / VRAM Detection ----------------------------------------
+detect_system_ram_gb() {
+  local ram_gb=8
+  if [ "$OS_TYPE" = "macos" ]; then
+    local bytes
+    bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+    if [ "$bytes" -gt 0 ] 2>/dev/null; then
+      ram_gb=$(( bytes / 1024 / 1024 / 1024 ))
+    fi
+  elif [ -r /proc/meminfo ]; then
+    local kb
+    kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+    if [ "$kb" -gt 0 ] 2>/dev/null; then
+      ram_gb=$(( (kb + 524288) / 1048576 ))
+    fi
+  fi
+  [ "$ram_gb" -lt 1 ] && ram_gb=4
+  SYSTEM_RAM_GB="$ram_gb"
+}
+
+detect_hardware() {
+  detect_os
+  detect_system_ram_gb
+
+  GPU_VENDOR="none"
+  GPU_NAME="CPU Only (No dedicated GPU detected)"
+  VRAM_GB=0
+  GPU_COUNT=0
+  RECOMMENDED_PRESET="cpu-only"
+
+  if [ "$OS_TYPE" = "macos" ]; then
+    if [ "$ARCH_TYPE" = "arm64" ]; then
+      GPU_VENDOR="apple"
+      local chip
+      chip="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "Apple Silicon")"
+      GPU_NAME="${chip} (Metal Unified Memory)"
+      # macOS allows roughly ~70% of unified RAM to be wired for Metal GPU inference
+      VRAM_GB=$(( (SYSTEM_RAM_GB * 70) / 100 ))
+      [ "$VRAM_GB" -lt 4 ] && VRAM_GB=4
+      GPU_COUNT=1
+      RECOMMENDED_PRESET="apple-silicon"
+    else
+      GPU_VENDOR="none"
+      GPU_NAME="Intel Mac (CPU mode)"
+      VRAM_GB=0
+      RECOMMENDED_PRESET="cpu-only"
+    fi
+    return 0
+  fi
+
+  # Check NVIDIA GPU (Linux)
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    local smi_out
+    smi_out="$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null || true)"
+    if [ -n "$smi_out" ]; then
+      local best_mb=0 best_name="" count=0 line g_name g_mb
+      while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        g_name="$(printf "%s" "$line" | awk -F',' '{print $1}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        g_mb="$(printf "%s" "$line" | awk -F',' '{print $2}' | tr -dc '0-9')"
+        count=$(( count + 1 ))
+        if [ -n "$g_mb" ] && [ "$g_mb" -gt "$best_mb" ] 2>/dev/null; then
+          best_mb="$g_mb"
+          best_name="$g_name"
+        fi
+      done <<EOF
+$smi_out
+EOF
+      if [ "$best_mb" -gt 0 ]; then
+        GPU_VENDOR="nvidia"
+        GPU_NAME="$best_name"
+        GPU_COUNT="$count"
+        # Round to nearest GB (e.g., 8188 MiB -> 8 GB, 6144 MiB -> 6 GB)
+        VRAM_GB=$(( (best_mb + 512) / 1024 ))
+      fi
+    fi
+  fi
+
+  # Check AMD ROCm GPU (Linux) if no NVIDIA GPU found
+  if [ "$GPU_VENDOR" = "none" ] && [ -e /dev/kfd ]; then
+    GPU_VENDOR="amd"
+    GPU_NAME="AMD ROCm GPU (/dev/kfd detected)"
+    GPU_COUNT=1
+    VRAM_GB=8
+    if command -v rocm-smi >/dev/null 2>&1; then
+      local rocm_mb
+      rocm_mb="$(rocm-smi --showmeminfo vram 2>/dev/null | awk '/Total Memory/ {print $NF; exit}' | tr -dc '0-9' || true)"
+      if [ -n "$rocm_mb" ] && [ "$rocm_mb" -gt 1048576 ] 2>/dev/null; then
+        VRAM_GB=$(( rocm_mb / 1024 / 1024 / 1024 ))
+      fi
+    fi
+  fi
+
+  # Map detected VRAM to preset
+  if [ "$GPU_VENDOR" = "none" ] || [ "$VRAM_GB" -lt 4 ]; then
+    RECOMMENDED_PRESET="cpu-only"
+  elif [ "$VRAM_GB" -le 6 ]; then
+    RECOMMENDED_PRESET="vram-4-6gb"
+  elif [ "$VRAM_GB" -le 10 ]; then
+    RECOMMENDED_PRESET="vram-8gb"
+  elif [ "$VRAM_GB" -le 20 ]; then
+    RECOMMENDED_PRESET="vram-12-16gb"
+  else
+    RECOMMENDED_PRESET="vram-24gb-plus"
+  fi
+}
+
+# --- Docker & GPU Runtime Checks ----------------------------------------------
+check_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    err "Docker is not installed."
+    if [ "$OS_TYPE" = "macos" ]; then
+      info "Install Docker Desktop for Mac: https://docs.docker.com/desktop/setup/install/mac-install/"
+    else
+      info "Install Docker Engine: https://docs.docker.com/engine/install/"
+    fi
+    return 1
+  fi
+
+  local docker_err
+  if ! docker_err="$(docker info 2>&1 >/dev/null)"; then
+    if printf "%s" "$docker_err" | grep -qi "permission denied"; then
+      err "Permission denied connecting to the Docker daemon."
+      info "Add your user to the docker group and reload your shell:"
+      printf "    sudo usermod -aG docker %s && newgrp docker\n" "${USER:-$(id -un)}"
+    else
+      err "Docker is installed, but the Docker daemon is not running."
+      if [ "$OS_TYPE" = "macos" ]; then
+        info "Open Docker Desktop and wait until it shows 'Engine running'."
+      else
+        info "Start Docker with: sudo systemctl start docker"
+      fi
+    fi
+    return 1
+  fi
+
+  if ! docker compose version >/dev/null 2>&1; then
+    err "Docker Compose v2 ('docker compose') is not available."
+    info "Install the Compose plugin: https://docs.docker.com/compose/install/"
+    return 1
+  fi
+
+  return 0
+}
+
+check_docker_nvidia_support() {
+  # Returns 0 if Docker appears configured for NVIDIA GPU passthrough, 1 otherwise.
+  local runtimes
+  runtimes="$(docker info --format '{{.Runtimes}}' 2>/dev/null || true)"
+  if printf "%s" "$runtimes" | grep -qi "nvidia"; then
+    return 0
+  fi
+  if command -v nvidia-ctk >/dev/null 2>&1 || command -v nvidia-container-runtime >/dev/null 2>&1; then
+    return 0
+  fi
+  # Check WSL2 Docker Desktop integration (Linux inside WSL2)
+  if grep -qi microsoft /proc/version 2>/dev/null; then
+    return 0
+  fi
+  return 1
+}
+
+# --- Port & Endpoint Checks ---------------------------------------------------
+is_port_in_use() {
+  local port="$1"
+  if command -v ss >/dev/null 2>&1; then
+    if ss -tln 2>/dev/null | awk '{print $4}' | grep -Eq "(:|\\.)${port}$"; then
+      return 0
+    fi
+    return 1
+  elif command -v lsof >/dev/null 2>&1; then
+    if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+      return 0
+    fi
+    return 1
+  elif command -v python3 >/dev/null 2>&1; then
+    if python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.5); r=s.connect_ex(('127.0.0.1', int(sys.argv[1]))); s.close(); sys.exit(0 if r==0 else 1)" "$port" 2>/dev/null; then
+      return 0
+    fi
+    return 1
+  fi
+  return 1
+}
+
+find_next_free_port() {
+  local port="$1"
+  local attempts=0
+  while is_port_in_use "$port" && [ "$attempts" -lt 50 ]; do
+    port=$(( port + 1 ))
+    attempts=$(( attempts + 1 ))
+  done
+  printf "%s\n" "$port"
+}
+
+http_get_ok() {
+  local url="$1"
+  if command -v curl >/dev/null 2>&1; then
+    curl --silent --fail --max-time 3 "$url" >/dev/null 2>&1
+    return $?
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=3)" "$url" >/dev/null 2>&1
+    return $?
+  fi
+  return 1
+}
+
+is_ollama_responding() {
+  local base_url="${1:-http://127.0.0.1:11434}"
+  http_get_ok "${base_url}/api/version"
+}
+
+is_webui_responding() {
+  local base_url="${1:-http://127.0.0.1:3000}"
+  http_get_ok "${base_url}/health"
+}
+
+# --- Disk Space & Secret Generation -------------------------------------------
+free_disk_gb() {
+  local target_dir="${1:-.}"
+  local kb
+  kb="$(df -Pk "$target_dir" 2>/dev/null | awk 'NR==2 {print $4}' | tr -dc '0-9')"
+  if [ -n "$kb" ] && [ "$kb" -gt 0 ] 2>/dev/null; then
+    printf "%s\n" $(( kb / 1024 / 1024 ))
+  else
+    printf "0\n"
+  fi
+}
+
+generate_secret_key() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 32
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c "import secrets; print(secrets.token_hex(32))"
+  else
+    LC_ALL=C tr -dc 'a-f0-9' </dev/urandom | head -c 64
+    printf "\n"
+  fi
+}
+
+# --- Model Catalog Parsing (python3 preferred, jq fallback) -------------------
+# Prints tab-separated lines:
+# index \t tag \t name \t category \t size_gb \t min_vram_gb \t rec_vram_gb \t min_ram_gb \t description
+load_catalog_rows() {
+  local catalog_file="$1"
+  if [ ! -f "$catalog_file" ]; then
+    err "Model catalog not found: $catalog_file"
+    return 1
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$catalog_file" <<'PY'
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    data = json.load(f)
+for idx, m in enumerate(data.get("models", []), start=1):
+    fields = [
+        str(idx),
+        str(m["tag"]),
+        str(m["name"]),
+        str(m["category"]),
+        str(m["size_gb"]),
+        str(m["min_vram_gb"]),
+        str(m["recommended_vram_gb"]),
+        str(m["min_ram_gb"]),
+        str(m["description"]).replace("\t", " "),
+    ]
+    print("\t".join(fields))
+PY
+    return $?
+  elif command -v jq >/dev/null 2>&1; then
+    jq -r '.models | to_entries[] | [(.key + 1), .value.tag, .value.name, .value.category, .value.size_gb, .value.min_vram_gb, .value.recommended_vram_gb, .value.min_ram_gb, .value.description] | @tsv' "$catalog_file"
+    return $?
+  else
+    err "Neither python3 nor jq is installed — one is required to read models/catalog.json."
+    info "Install python3 or jq and re-run."
+    return 1
+  fi
+}
+
+compute_fit_label() {
+  local min_vram="$1"
+  local rec_vram="$2"
+  local min_ram="$3"
+
+  if [ "$GPU_VENDOR" = "none" ] || [ "$VRAM_GB" -lt 2 ]; then
+    # CPU-only mode: evaluate against system RAM
+    if [ "$SYSTEM_RAM_GB" -ge "$min_ram" ] && [ "$min_vram" -le 4 ]; then
+      printf "FIT"
+    elif [ "$SYSTEM_RAM_GB" -ge "$min_ram" ] && [ "$min_vram" -le 8 ]; then
+      printf "TIGHT"
+    else
+      printf "LARGE"
+    fi
+  else
+    # GPU / Apple Silicon unified memory mode
+    if [ "$VRAM_GB" -ge "$rec_vram" ]; then
+      printf "FIT"
+    elif [ "$VRAM_GB" -ge "$min_vram" ]; then
+      printf "TIGHT"
+    else
+      printf "LARGE"
+    fi
+  fi
+}
+
+# --- Run Ollama Commands Transparently (Host or Docker) -----------------------
+run_ollama_cmd() {
+  local repo_root="$1"
+  shift
+  local mode="docker"
+  if [ -f "${repo_root}/.env" ]; then
+    mode="$(read_env_value "${repo_root}/.env" "OLLAMA_MODE" || echo "docker")"
+  elif command -v ollama >/dev/null 2>&1 && is_ollama_responding "http://127.0.0.1:11434"; then
+    mode="host"
+  fi
+
+  if [ "$mode" = "host" ]; then
+    if command -v ollama >/dev/null 2>&1; then
+      ollama "$@"
+    else
+      err "OLLAMA_MODE=host is configured, but 'ollama' CLI was not found on PATH."
+      return 1
+    fi
+  else
+    (
+      cd "$repo_root"
+      if [ -t 1 ]; then
+        docker compose exec ollama ollama "$@"
+      else
+        docker compose exec -T ollama ollama "$@"
+      fi
+    )
+  fi
+}

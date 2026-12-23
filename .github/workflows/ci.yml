@@ -1,0 +1,57 @@
+name: CI Validation
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  validate-linux:
+    name: Validate Compose, JSON & Shell Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Run repository validator
+        run: bash ./scripts/validate.sh
+
+      - name: Verify dry-run mode executes cleanly
+        run: bash ./setup.sh --dry-run
+
+      - name: Verify model catalog list mode
+        run: bash ./scripts/select-model.sh --list
+
+  validate-windows:
+    name: Validate PowerShell Scripts (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Parse-check all PowerShell scripts
+        shell: pwsh
+        run: |
+          $files = @(Get-Item setup.ps1) + @(Get-ChildItem scripts\*.ps1)
+          $errors = @()
+          foreach ($f in $files) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              $errors += $parseErrors
+              Write-Error "Syntax errors in $($f.Name): $($parseErrors | Out-String)"
+            } else {
+              Write-Host "[ OK ] Parsed $($f.Name)"
+            }
+          }
+          if ($errors.Count -gt 0) { exit 1 }
+
+      - name: Verify Windows dry-run & model list
+        shell: pwsh
+        run: |
+          .\setup.ps1 -DryRun
+          .\scripts\select-model.ps1 -List

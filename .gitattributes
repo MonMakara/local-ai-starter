@@ -1,0 +1,19 @@
+# Enforce consistent line endings across Windows, macOS, and Linux.
+# Prevents CRLF ("\r") errors when Linux/WSL2/macOS runs shell scripts cloned on Windows.
+* text=auto
+
+*.sh            text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.env           text eol=lf
+*.env.example   text eol=lf
+*.json          text eol=lf
+*.md            text eol=lf
+Makefile        text eol=lf
+.gitignore      text eol=lf
+.gitattributes  text eol=lf
+LICENSE         text eol=lf
+
+*.ps1           text eol=crlf
+*.bat           text eol=crlf
+*.cmd           text eol=crlf

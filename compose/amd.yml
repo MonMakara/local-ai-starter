@@ -1,0 +1,15 @@
+# ==============================================================================
+# AMD ROCm GPU Overlay (Linux only)
+# ==============================================================================
+# Usage: COMPOSE_FILE=docker-compose.yml:compose/amd.yml
+# ==============================================================================
+
+services:
+  ollama:
+    image: ${OLLAMA_ROCM_IMAGE:-ollama/ollama:rocm}
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - video
+      - render

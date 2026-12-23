@@ -1,0 +1,15 @@
+# ==============================================================================
+# NVIDIA GPU Overlay (Linux with nvidia-container-toolkit & Windows WSL2 Docker)
+# ==============================================================================
+# Usage: COMPOSE_FILE=docker-compose.yml:compose/nvidia.yml
+# ==============================================================================
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

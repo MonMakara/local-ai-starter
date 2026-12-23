@@ -1,0 +1,38 @@
+# ==============================================================================
+# Host-Ollama Stack for macOS (Apple Silicon Metal) & Windows Native Ollama
+# ==============================================================================
+# Runs ONLY Open WebUI in Docker and connects to native Ollama on the host via
+# `host.docker.internal`, enabling full Apple Metal GPU (or Windows native GPU).
+#
+# Usage: COMPOSE_FILE=compose/host-ollama-macos.yml
+# ==============================================================================
+
+services:
+  open-webui:
+    image: ${OPEN_WEBUI_IMAGE:-ghcr.io/open-webui/open-webui:main}
+    restart: unless-stopped
+    ports:
+      - "${WEBUI_BIND_ADDR:-127.0.0.1}:${WEBUI_PORT:-3000}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - local_ai_starter_webui_data:/app/backend/data
+    environment:
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:?Run setup.sh or setup.bat to generate WEBUI_SECRET_KEY in .env}
+      - SCARF_NO_ANALYTICS=${SCARF_NO_ANALYTICS:-true}
+      - DO_NOT_TRACK=${DO_NOT_TRACK:-true}
+      - ANONYMIZED_TELEMETRY=${ANONYMIZED_TELEMETRY:-false}
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - NO_PROXY=${NO_PROXY:-localhost,127.0.0.1,host.docker.internal}
+    healthcheck:
+      test: ["CMD-SHELL", "curl --silent --fail http://127.0.0.1:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+volumes:
+  local_ai_starter_webui_data:
+    name: ${COMPOSE_PROJECT_NAME:-local-ai-starter}_webui_data
