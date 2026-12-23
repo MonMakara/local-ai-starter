@@ -63,13 +63,12 @@ Then re-run `./setup.sh`.
 
 ---
 
-## 6. Open WebUI Takes 1–2 Minutes on First Launch
-**Cause:** Normal on first boot! Open WebUI initializes its SQLite database and downloads its local ~90 MB embedding model (`all-MiniLM-L6-v2`).  
-**Fix:** Wait ~60–90 seconds or follow progress with:
+## 6. Open WebUI Takes 1–4 Minutes on First Launch
+**Cause:** Normal on first boot! Open WebUI initializes its SQLite database and downloads its local embedding model (`sentence-transformers/all-MiniLM-L6-v2`, 30 files from Hugging Face).  
+**Fix:** Wait 1–4 minutes on first boot (subsequent restarts take only a few seconds), or follow live progress with:
 ```bash
 docker compose logs -f open-webui
 ```
-Subsequent restarts take only a few seconds.
 
 ---
 

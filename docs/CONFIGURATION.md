@@ -1,12 +1,17 @@
 # Configuration & Performance Tuning Guide
 
-All runtime configuration lives in your local `.env` file (created from `.env.example` during setup and excluded from Git).
+All Docker Compose and Open WebUI configuration lives in your local `.env` file (created from `.env.example` during setup and excluded from Git).
 
-After editing `.env`, apply changes with:
-```bash
-docker compose up -d
-```
-*(If using native Linux systemd Ollama, edit `/etc/systemd/system/ollama.service.d/override.conf` and run `sudo systemctl daemon-reload && sudo systemctl restart ollama`.)*
+### Where to Apply Ollama Tuning Changes (Depends on Your Mode)
+- **Docker Ollama (`OLLAMA_MODE=docker`):** Edit `.env`, then apply with:
+  ```bash
+  docker compose up -d
+  ```
+- **Linux Native Ollama (`OLLAMA_MODE=host`):** Edit `/etc/systemd/system/ollama.service.d/override.conf`, then reload:
+  ```bash
+  sudo systemctl daemon-reload && sudo systemctl restart ollama
+  ```
+- **macOS Native Ollama (`OLLAMA_MODE=host`):** Set environment variables via `launchctl setenv` (e.g., `launchctl setenv OLLAMA_FLASH_ATTENTION 1`) and restart the Ollama menu-bar app.
 
 ---
 

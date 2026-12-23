@@ -328,4 +328,5 @@ Write-Host "Useful day-2 commands:" -ForegroundColor Cyan
 Write-Host "  Add or remove models : .\scripts\select-model.bat"
 Write-Host "  Check health & GPU   : .\scripts\doctor.bat"
 Write-Host "  Update containers    : .\scripts\update.bat"
-Write-Host "  Stop / Start stack   : docker compose down  |  docker compose up -d"
+Write-Host "  Stop / Start / Logs  : docker compose down  |  up -d  |  logs -f"
+Write-Host "  Full control guide   : docs\USAGE.md"

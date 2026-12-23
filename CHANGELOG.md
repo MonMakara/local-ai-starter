@@ -13,4 +13,4 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Hardware-filtered interactive model selector (`select-model.sh` / `.ps1` / `.bat`) powered by `models/catalog.json` with disk-space and VRAM fit checks.
 - Docker Compose base stack and modular overlays (`nvidia.yml`, `amd.yml`, `host-ollama-linux.yml`, `host-ollama-macos.yml`) with localhost-only bindings and collision-free volume/project names.
 - Built-in diagnostics (`doctor.sh` / `.ps1` / `.bat`), safe updater (`update`), safe uninstall (`uninstall`), and optional native Linux systemd Ollama installer (`install-native-linux.sh`).
-- Full documentation suite (`INSTALLATION.md`, `CONFIGURATION.md`, `MODELS.md`, `TROUBLESHOOTING.md`), `CONTRIBUTING.md`, `SECURITY.md`, and GitHub Actions CI validation workflow.
+- Full documentation suite (`INSTALLATION.md`, `USAGE.md`, `CONFIGURATION.md`, `MODELS.md`, `TROUBLESHOOTING.md`), `CONTRIBUTING.md`, `SECURITY.md`, and GitHub Actions CI validation workflow.

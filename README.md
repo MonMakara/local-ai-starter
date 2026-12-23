@@ -80,18 +80,22 @@ See [docs/MODELS.md](docs/MODELS.md) for the full catalog and VRAM breakdown.
 
 ---
 
-## Everyday Commands
+## Everyday Control & Commands
 
 | Action | Linux / macOS | Windows |
 | :--- | :--- | :--- |
 | Preview setup safely (no changes) | `./setup.sh --dry-run` | `.\setup.bat -DryRun` |
+| Start / Stop stack | `docker compose up -d` / `down` | `docker compose up -d` / `down` |
+| Check status / live logs | `docker compose ps` / `logs -f` | `docker compose ps` / `logs -f` |
 | Add, switch, or remove models | `./scripts/select-model.sh` | `.\scripts\select-model.bat` |
+| Free GPU VRAM immediately | `ollama stop <tag>` *(or via `docker compose exec ollama`)* | `docker compose exec ollama ollama stop <tag>` |
 | Check health, ports & GPU offload | `./scripts/doctor.sh` | `.\scripts\doctor.bat` |
 | Update images safely (keeps data) | `./scripts/update.sh` | `.\scripts\update.bat` |
-| Stop / Start stack | `docker compose down` / `up -d` | `docker compose down` / `up -d` |
 | Remove project containers | `./scripts/uninstall.sh` | `.\scripts\uninstall.bat` |
 
-*(Linux/macOS users can also run `make help`, `make setup`, `make models`, `make doctor`, `make update`.)*
+*(Linux/macOS users can also run `make help`, `make setup`, `make models`, `make doctor`, `make logs`, `make update`.)*
+
+See **[docs/USAGE.md](docs/USAGE.md)** for full day-to-day control: Open WebUI settings, unloading VRAM, backup/restore, and connecting VS Code or Python to the local API.
 
 ---
 
@@ -114,6 +118,7 @@ local-ai-starter/
 ## Documentation
 
 - [Installation Guide (Windows, macOS, Linux)](docs/INSTALLATION.md)
+- [Daily Control & Operations Guide (Start/Stop, VRAM, Open WebUI, API, Backup)](docs/USAGE.md)
 - [Configuration & Performance Tuning Guide](docs/CONFIGURATION.md)
 - [Model Selection & VRAM Guide](docs/MODELS.md)
 - [Troubleshooting Common Issues](docs/TROUBLESHOOTING.md)
