@@ -2,13 +2,6 @@
 # ==============================================================================
 # local-ai-starter — Hardware-Aware Interactive Model Selector (Linux & macOS)
 # ==============================================================================
-# Reads models/catalog.json, compares against detected GPU VRAM / System RAM,
-# and lets the user pull one or more models (or custom Ollama tags).
-#
-# Usage:
-#   ./scripts/select-model.sh          Interactive model picker & downloader
-#   ./scripts/select-model.sh --list   Print compatibility table only (read-only)
-# ==============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,29 +27,27 @@ done
 CATALOG_FILE="${REPO_ROOT}/models/catalog.json"
 detect_hardware
 
-printf "\n%bHardware profile:%b %s" "$C_BOLD" "$C_RESET" "$GPU_NAME"
 if [ "$VRAM_GB" -gt 0 ]; then
-  printf " (%s GB VRAM, %s GB RAM)\n" "$VRAM_GB" "$SYSTEM_RAM_GB"
+  ui_kv "Hardware" "${GPU_NAME} (${VRAM_GB} GB VRAM, ${SYSTEM_RAM_GB} GB RAM)"
 else
-  printf " (%s GB RAM)\n" "$SYSTEM_RAM_GB"
+  ui_kv "Hardware" "${GPU_NAME} (${SYSTEM_RAM_GB} GB RAM)"
 fi
 
-# Show already-installed models if Ollama is reachable
 OLLAMA_PORT="$(read_env_value "${REPO_ROOT}/.env" "OLLAMA_PORT" 2>/dev/null || echo "11434")"
 OLLAMA_READY=0
 if is_ollama_responding "http://127.0.0.1:${OLLAMA_PORT}"; then
   OLLAMA_READY=1
-  printf "\n%bCurrently installed models:%b\n" "$C_BOLD" "$C_RESET"
-  run_ollama_cmd "$REPO_ROOT" list 2>/dev/null | sed 's/^/  /' || true
+  printf "\n  %bCurrently installed models:%b\n" "$C_BOLD" "$C_RESET"
+  run_ollama_cmd "$REPO_ROOT" list 2>/dev/null | sed 's/^/    /' || true
 fi
 
 CATALOG_ROWS="$(load_catalog_rows "$CATALOG_FILE")"
+TABLE_RULE="$(repeat_char "$BOX_H" 98)"
 
-printf "\n%bAvailable models from models/catalog.json:%b\n" "$C_BOLD" "$C_RESET"
-printf "  %-4s %-8s %-22s %-16s %-8s %s\n" "#" "FIT" "MODEL TAG" "CATEGORY" "SIZE" "NOTES"
-printf "  %s\n" "----------------------------------------------------------------------------------------------------"
+printf "\n  %bModel Catalog (matched to your hardware):%b\n" "$C_BOLD" "$C_RESET"
+printf "  %b%-4s  %-8s  %-20s  %-16s  %-8s  %s%b\n" "$C_DIM" "#" "FIT" "MODEL TAG" "CATEGORY" "SIZE" "DESCRIPTION" "$C_RESET"
+printf "  %b%s%b\n" "$C_DIM" "$TABLE_RULE" "$C_RESET"
 
-# Store rows in simple indexed arrays (Bash 3.2 compatible)
 TAGS=()
 SIZES=()
 FITS=()
@@ -71,24 +62,34 @@ while IFS=$'\t' read -r idx tag name category size_gb min_vram rec_vram min_ram 
   FITS[COUNT]="$fit"
 
   case "$fit" in
-    FIT)   badge="${C_GREEN}[FIT]  ${C_RESET}" ;;
-    TIGHT) badge="${C_YELLOW}[TIGHT]${C_RESET}" ;;
-    *)     badge="${C_RED}[LARGE]${C_RESET}" ;;
+    FIT)   badge="${C_BGREEN}${SYM_FIT} FIT  ${C_RESET}" ;;
+    TIGHT) badge="${C_BYELLOW}${SYM_TIGHT} TIGHT${C_RESET}" ;;
+    *)     badge="${C_RED}${SYM_LARGE} LARGE${C_RESET}" ;;
   esac
 
-  printf "  [%2d] %b %-22s %-16s %5s GB %s\n" "$COUNT" "$badge" "$tag" "$category" "$size_gb" "$desc"
+  printf "  %b[%2d]%b  %b   %b%-20s%b  %-16s  %5s GB  %b%s%b\n" \
+    "$C_BCYAN" "$COUNT" "$C_RESET" \
+    "$badge" \
+    "$C_BOLD" "$tag" "$C_RESET" \
+    "$category" \
+    "$size_gb" \
+    "$C_DIM" "$desc" "$C_RESET"
 done <<EOF
 $CATALOG_ROWS
 EOF
 
-printf "\n  Legend: %b[FIT]%b = full GPU speed  |  %b[TIGHT]%b = may reduce speed/context  |  %b[LARGE]%b = exceeds detected VRAM\n" \
-  "$C_GREEN" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET"
+printf "  %b%s%b\n" "$C_DIM" "$TABLE_RULE" "$C_RESET"
+printf "  %b%s FIT%b full GPU speed   %b%s TIGHT%b may reduce speed/context   %b%s LARGE%b exceeds VRAM\n" \
+  "$C_BGREEN" "$SYM_FIT" "$C_RESET" \
+  "$C_BYELLOW" "$SYM_TIGHT" "$C_RESET" \
+  "$C_RED" "$SYM_LARGE" "$C_RESET"
 
 if [ "$LIST_ONLY" -eq 1 ]; then
   exit 0
 fi
 
 if [ "$OLLAMA_READY" -eq 0 ]; then
+  printf "\n"
   warn "Ollama is not responding at http://127.0.0.1:${OLLAMA_PORT}."
   info "Start your stack first ('docker compose up -d' or start native Ollama), then re-run ./scripts/select-model.sh."
   exit 1
@@ -101,7 +102,7 @@ pull_one_model() {
 
   if [ "$fit" = "LARGE" ]; then
     warn "${tag} exceeds your detected hardware budget and may run very slowly or fail to load."
-    printf "Continue downloading %s anyway? [y/N]: " "$tag"
+    ui_prompt "Continue downloading ${tag} anyway? [y/N]: "
     read -r confirm_large || confirm_large="n"
     case "${confirm_large:-n}" in
       y|Y|yes|YES) ;;
@@ -109,14 +110,13 @@ pull_one_model() {
     esac
   fi
 
-  # Check free disk space (size_gb + 3 GB safety margin)
   local free_gb need_gb size_int
   free_gb="$(free_disk_gb "$REPO_ROOT")"
   size_int="$(printf "%s" "$size_gb" | awk -F'.' '{print $1+1}')"
   need_gb=$(( size_int + 3 ))
   if [ "$free_gb" -gt 0 ] && [ "$size_gb" != "0" ] && [ "$free_gb" -lt "$need_gb" ]; then
     warn "Low disk space: ~${free_gb} GB free, recommended at least ${need_gb} GB for ${tag}."
-    printf "Proceed anyway? [y/N]: "
+    ui_prompt "Proceed anyway? [y/N]: "
     read -r confirm_disk || confirm_disk="n"
     case "${confirm_disk:-n}" in
       y|Y|yes|YES) ;;
@@ -124,7 +124,7 @@ pull_one_model() {
     esac
   fi
 
-  info "Downloading ${tag} from Ollama registry (resumes automatically if interrupted)..."
+  info "Downloading ${C_BOLD}${tag}${C_RESET} from Ollama registry (resumes automatically if interrupted)..."
   if run_ollama_cmd "$REPO_ROOT" pull "$tag"; then
     ok "Successfully downloaded ${tag}!"
   else
@@ -132,13 +132,13 @@ pull_one_model() {
   fi
 }
 
-printf "\nOptions:\n"
-printf "  Enter model numbers separated by commas (example: 5,7,16)\n"
-printf "  [C] Download a custom model tag from https://ollama.com/library\n"
-printf "  [R] Remove an installed model\n"
-printf "  [U] Unload a loaded model from GPU VRAM (ollama stop)\n"
-printf "  [S] Skip / Done\n"
-printf "Your selection: "
+printf "\n  %bWhat would you like to do?%b\n" "$C_BOLD" "$C_RESET"
+printf "    %b1,5,16%b  Download model(s) by number (comma-separated)\n" "$C_BCYAN" "$C_RESET"
+printf "    %b[C]%b     Download any custom tag from https://ollama.com/library\n" "$C_BCYAN" "$C_RESET"
+printf "    %b[R]%b     Remove an installed model\n" "$C_BCYAN" "$C_RESET"
+printf "    %b[U]%b     Unload a loaded model from GPU VRAM (ollama stop)\n" "$C_BCYAN" "$C_RESET"
+printf "    %b[S]%b     Skip / Done\n" "$C_BCYAN" "$C_RESET"
+ui_prompt "Your choice [S]: "
 read -r selection || selection="S"
 
 case "${selection:-S}" in
@@ -147,7 +147,7 @@ case "${selection:-S}" in
     exit 0
     ;;
   c|C)
-    printf "Enter exact Ollama model tag (e.g., mistral:7b or phi4:14b): "
+    ui_prompt "Enter exact Ollama model tag (e.g., mistral:7b or phi4:14b): "
     read -r custom_tag || custom_tag=""
     custom_tag="$(printf "%s" "$custom_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -n "$custom_tag" ]; then
@@ -156,7 +156,7 @@ case "${selection:-S}" in
     exit 0
     ;;
   r|R)
-    printf "Enter exact installed model tag to remove: "
+    ui_prompt "Enter exact installed model tag to remove: "
     read -r rm_tag || rm_tag=""
     rm_tag="$(printf "%s" "$rm_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -n "$rm_tag" ]; then
@@ -165,9 +165,9 @@ case "${selection:-S}" in
     exit 0
     ;;
   u|U)
-    printf "\nCurrently loaded models:\n"
-    run_ollama_cmd "$REPO_ROOT" ps 2>/dev/null | sed 's/^/  /' || true
-    printf "Enter exact model tag to unload from VRAM: "
+    printf "\n  %bCurrently loaded models:%b\n" "$C_BOLD" "$C_RESET"
+    run_ollama_cmd "$REPO_ROOT" ps 2>/dev/null | sed 's/^/    /' || true
+    ui_prompt "Enter exact model tag to unload from VRAM: "
     read -r stop_tag || stop_tag=""
     stop_tag="$(printf "%s" "$stop_tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -n "$stop_tag" ]; then

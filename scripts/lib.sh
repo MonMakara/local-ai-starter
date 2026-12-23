@@ -3,32 +3,216 @@
 # local-ai-starter — Shared Shell Library (Bash 3.2+ compatible for macOS/Linux)
 # ==============================================================================
 
-# --- Colors (disabled automatically when stdout is not a TTY) -----------------
-if [ -t 1 ]; then
+# --- Terminal Capabilities (Color + UTF-8 Detection) --------------------------
+USE_COLOR=0
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
+  USE_COLOR=1
+fi
+
+USE_UTF8=0
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+  *UTF-8*|*utf-8*|*utf8*|*UTF8*) USE_UTF8=1 ;;
+esac
+
+if [ "$USE_COLOR" -eq 1 ]; then
   C_RESET='\033[0m'
   C_BOLD='\033[1m'
   C_DIM='\033[2m'
+  C_UNDERLINE='\033[4m'
   C_RED='\033[0;31m'
   C_GREEN='\033[0;32m'
   C_YELLOW='\033[0;33m'
   C_BLUE='\033[0;34m'
+  C_MAGENTA='\033[0;35m'
   C_CYAN='\033[0;36m'
+  C_BGREEN='\033[1;32m'
+  C_BCYAN='\033[1;36m'
+  C_BYELLOW='\033[1;33m'
+  C_BRED='\033[1;31m'
 else
   C_RESET=''
   C_BOLD=''
   C_DIM=''
+  C_UNDERLINE=''
   C_RED=''
   C_GREEN=''
   C_YELLOW=''
   C_BLUE=''
+  C_MAGENTA=''
   C_CYAN=''
+  C_BGREEN=''
+  C_BCYAN=''
+  C_BYELLOW=''
+  C_BRED=''
 fi
 
-info()   { printf "%b[INFO]%b %s\n" "$C_BLUE" "$C_RESET" "$*"; }
-ok()     { printf "%b[ OK ]%b %s\n" "$C_GREEN" "$C_RESET" "$*"; }
-warn()   { printf "%b[WARN]%b %s\n" "$C_YELLOW" "$C_RESET" "$*"; }
-err()    { printf "%b[FAIL]%b %s\n" "$C_RED" "$C_RESET" "$*" >&2; }
-header() { printf "\n%b%s%b\n" "$C_BOLD$C_CYAN" "$*" "$C_RESET"; printf "%s\n" "------------------------------------------------------------------------"; }
+if [ "$USE_UTF8" -eq 1 ]; then
+  SYM_OK="✔"
+  SYM_INFO="ℹ"
+  SYM_WARN="▲"
+  SYM_ERR="✖"
+  SYM_PROMPT="❯"
+  SYM_BULLET="•"
+  SYM_FIT="●"
+  SYM_TIGHT="◐"
+  SYM_LARGE="○"
+  BOX_TL="╭"
+  BOX_TR="╮"
+  BOX_BL="╰"
+  BOX_BR="╯"
+  BOX_H="─"
+  BOX_V="│"
+  BAR_FULL="█"
+  BAR_EMPTY="░"
+else
+  SYM_OK="[OK]"
+  SYM_INFO="[i]"
+  SYM_WARN="[!]"
+  SYM_ERR="[X]"
+  SYM_PROMPT=">"
+  SYM_BULLET="-"
+  SYM_FIT="*"
+  SYM_TIGHT="~"
+  SYM_LARGE="x"
+  BOX_TL="+"
+  BOX_TR="+"
+  BOX_BL="+"
+  BOX_BR="+"
+  BOX_H="-"
+  BOX_V="|"
+  BAR_FULL="#"
+  BAR_EMPTY="-"
+fi
+
+# --- Friendly UI Primitives ---------------------------------------------------
+repeat_char() {
+  local ch="$1" count="$2" i=0 out=""
+  while [ "$i" -lt "$count" ]; do
+    out="${out}${ch}"
+    i=$(( i + 1 ))
+  done
+  printf "%s" "$out"
+}
+
+ui_banner() {
+  local title="$1"
+  local subtitle="${2:-}"
+  local color="${3:-$C_BCYAN}"
+  local width=66
+  local border
+  border="$(repeat_char "$BOX_H" "$width")"
+  printf "\n%b%s%s%s%b\n" "$color" "$BOX_TL" "$border" "$BOX_TR" "$C_RESET"
+  printf "%b%s%b  %b%-62s%b  %b%s%b\n" "$color" "$BOX_V" "$C_RESET" "$C_BOLD" "$title" "$C_RESET" "$color" "$BOX_V" "$C_RESET"
+  if [ -n "$subtitle" ]; then
+    printf "%b%s%b  %b%-62s%b  %b%s%b\n" "$color" "$BOX_V" "$C_RESET" "$C_DIM" "$subtitle" "$C_RESET" "$color" "$BOX_V" "$C_RESET"
+  fi
+  printf "%b%s%s%s%b\n\n" "$color" "$BOX_BL" "$border" "$BOX_BR" "$C_RESET"
+}
+
+ui_step() {
+  local current="$1"
+  local total="$2"
+  local title="$3"
+  local filled empty bar rule
+  filled="$(repeat_char "$BAR_FULL" "$current")"
+  empty="$(repeat_char "$BAR_EMPTY" $(( total - current )))"
+  bar="${filled}${empty}"
+  rule="$(repeat_char "$BOX_H" 68)"
+  printf "\n%bStep %s/%s%b  %b[%s]%b  %b%s%b\n" \
+    "$C_BCYAN" "$current" "$total" "$C_RESET" \
+    "$C_GREEN" "$bar" "$C_RESET" \
+    "$C_BOLD" "$title" "$C_RESET"
+  printf "%b%s%b\n" "$C_DIM" "$rule" "$C_RESET"
+}
+
+header() {
+  local rule
+  rule="$(repeat_char "$BOX_H" 68)"
+  printf "\n%b%s%b\n" "$C_BCYAN" "$*" "$C_RESET"
+  printf "%b%s%b\n" "$C_DIM" "$rule" "$C_RESET"
+}
+
+ui_kv() {
+  local label="$1"
+  local value="$2"
+  printf "  %b%s%b %b%-18s%b %s\n" "$C_DIM" "$SYM_BULLET" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" "$value"
+}
+
+ui_prompt() {
+  printf "\n  %b%s%b %s" "$C_BCYAN" "$SYM_PROMPT" "$C_RESET" "$*"
+}
+
+info() { printf "  %b%s%b %s\n" "$C_CYAN" "$SYM_INFO" "$C_RESET" "$*"; }
+ok()   { printf "  %b%s%b %s\n" "$C_BGREEN" "$SYM_OK" "$C_RESET" "$*"; }
+warn() { printf "  %b%s%b %s\n" "$C_BYELLOW" "$SYM_WARN" "$C_RESET" "$*"; }
+err()  { printf "  %b%s%b %s\n" "$C_BRED" "$SYM_ERR" "$C_RESET" "$*" >&2; }
+
+format_duration() {
+  local secs="$1"
+  local mins=$(( secs / 60 ))
+  local rem=$(( secs % 60 ))
+  if [ "$mins" -gt 0 ]; then
+    printf "%dm %02ds" "$mins" "$rem"
+  else
+    printf "%ds" "$rem"
+  fi
+}
+
+# Wait with a smooth TTY spinner (falls back to clean periodic lines in CI/pipes)
+wait_for_url() {
+  local url="$1"
+  local label="$2"
+  local max_secs="$3"
+  local elapsed=0
+  local frame_idx=0
+  local spin_chars
+
+  if [ "$USE_UTF8" -eq 1 ]; then
+    spin_chars="⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏"
+  else
+    spin_chars="| / - \\"
+  fi
+
+  # Convert space-separated spinner frames into positional params cleanly (Bash 3.2 safe)
+  # shellcheck disable=SC2086
+  set -- $spin_chars
+  local frame_count=$#
+
+  while ! http_get_ok "$url"; do
+    if [ "$elapsed" -ge "$max_secs" ]; then
+      if [ -t 1 ]; then
+        printf "\r\033[K"
+      fi
+      return 1
+    fi
+    if [ -t 1 ]; then
+      local pos=$(( (frame_idx % frame_count) + 1 ))
+      local frame=""
+      local j=1
+      for f in "$@"; do
+        if [ "$j" -eq "$pos" ]; then frame="$f"; break; fi
+        j=$(( j + 1 ))
+      done
+      printf "\r\033[K  %b%s%b %s %b(%s elapsed)%b" \
+        "$C_CYAN" "$frame" "$C_RESET" "$label" "$C_DIM" "$(format_duration "$elapsed")" "$C_RESET"
+      sleep 1
+      elapsed=$(( elapsed + 1 ))
+      frame_idx=$(( frame_idx + 1 ))
+    else
+      if [ "$elapsed" -gt 0 ] && [ $(( elapsed % 15 )) -eq 0 ]; then
+        info "${label} ($(format_duration "$elapsed") elapsed)..."
+      fi
+      sleep 3
+      elapsed=$(( elapsed + 3 ))
+    fi
+  done
+
+  if [ -t 1 ]; then
+    printf "\r\033[K"
+  fi
+  WAIT_ELAPSED="$elapsed"
+  return 0
+}
 
 # --- Paths --------------------------------------------------------------------
 get_repo_root() {
@@ -47,7 +231,6 @@ read_env_value() {
   line="$(grep -E "^[[:space:]]*${key}=" "$env_file" | tail -n 1 || true)"
   [ -n "$line" ] || return 1
   val="${line#*=}"
-  # Strip optional surrounding single or double quotes and trailing CR
   val="$(printf "%s" "$val" | tr -d '\r')"
   case "$val" in
     \"*\") val="${val#\"}"; val="${val%\"}" ;;
@@ -111,7 +294,6 @@ detect_hardware() {
       local chip
       chip="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "Apple Silicon")"
       GPU_NAME="${chip} (Metal Unified Memory)"
-      # macOS allows roughly ~70% of unified RAM to be wired for Metal GPU inference
       VRAM_GB=$(( (SYSTEM_RAM_GB * 70) / 100 ))
       [ "$VRAM_GB" -lt 4 ] && VRAM_GB=4
       GPU_COUNT=1
@@ -125,7 +307,6 @@ detect_hardware() {
     return 0
   fi
 
-  # Check NVIDIA GPU (Linux)
   if command -v nvidia-smi >/dev/null 2>&1; then
     local smi_out
     smi_out="$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null || true)"
@@ -147,13 +328,11 @@ EOF
         GPU_VENDOR="nvidia"
         GPU_NAME="$best_name"
         GPU_COUNT="$count"
-        # Round to nearest GB (e.g., 8188 MiB -> 8 GB, 6144 MiB -> 6 GB)
         VRAM_GB=$(( (best_mb + 512) / 1024 ))
       fi
     fi
   fi
 
-  # Check AMD ROCm GPU (Linux) if no NVIDIA GPU found
   if [ "$GPU_VENDOR" = "none" ] && [ -e /dev/kfd ]; then
     GPU_VENDOR="amd"
     GPU_NAME="AMD ROCm GPU (/dev/kfd detected)"
@@ -168,7 +347,6 @@ EOF
     fi
   fi
 
-  # Map detected VRAM to preset
   if [ "$GPU_VENDOR" = "none" ] || [ "$VRAM_GB" -lt 4 ]; then
     RECOMMENDED_PRESET="cpu-only"
   elif [ "$VRAM_GB" -le 6 ]; then
@@ -199,7 +377,7 @@ check_docker() {
     if printf "%s" "$docker_err" | grep -qi "permission denied"; then
       err "Permission denied connecting to the Docker daemon."
       info "Add your user to the docker group and reload your shell:"
-      printf "    sudo usermod -aG docker %s && newgrp docker\n" "${USER:-$(id -un)}"
+      printf "      sudo usermod -aG docker %s && newgrp docker\n" "${USER:-$(id -un)}"
     else
       err "Docker is installed, but the Docker daemon is not running."
       if [ "$OS_TYPE" = "macos" ]; then
@@ -221,17 +399,14 @@ check_docker() {
 }
 
 check_docker_nvidia_support() {
-  # Returns 0 if Docker appears configured for NVIDIA GPU passthrough, 1 otherwise.
   local runtimes
   runtimes="$(docker info --format '{{.Runtimes}}' 2>/dev/null || true)"
   if printf "%s" "$runtimes" | grep -qi "nvidia"; then
     return 0
   fi
-  # Check Container Device Interface (CDI) config for modern NVIDIA Container Toolkit
   if [ -f /etc/cdi/nvidia.yaml ] || [ -f /var/run/cdi/nvidia.yaml ]; then
     return 0
   fi
-  # Check WSL2 Docker Desktop integration (Linux inside WSL2)
   if grep -qi microsoft /proc/version 2>/dev/null; then
     return 0
   fi
@@ -324,8 +499,6 @@ generate_secret_key() {
 }
 
 # --- Model Catalog Parsing (python3 preferred, jq fallback) -------------------
-# Prints tab-separated lines:
-# index \t tag \t name \t category \t size_gb \t min_vram_gb \t rec_vram_gb \t min_ram_gb \t description
 load_catalog_rows() {
   local catalog_file="$1"
   if [ ! -f "$catalog_file" ]; then
@@ -369,7 +542,6 @@ compute_fit_label() {
   local min_ram="$3"
 
   if [ "$GPU_VENDOR" = "none" ] || [ "$VRAM_GB" -lt 2 ]; then
-    # CPU-only mode: evaluate against system RAM
     if [ "$SYSTEM_RAM_GB" -ge "$min_ram" ] && [ "$min_vram" -le 4 ]; then
       printf "FIT"
     elif [ "$SYSTEM_RAM_GB" -ge "$min_ram" ] && [ "$min_vram" -le 8 ]; then
@@ -378,7 +550,6 @@ compute_fit_label() {
       printf "LARGE"
     fi
   else
-    # GPU / Apple Silicon unified memory mode
     if [ "$VRAM_GB" -ge "$rec_vram" ]; then
       printf "FIT"
     elif [ "$VRAM_GB" -ge "$min_vram" ]; then

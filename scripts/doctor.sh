@@ -17,14 +17,14 @@ check_pass() { ok "$*"; PASS_COUNT=$(( PASS_COUNT + 1 )); }
 check_warn() { warn "$*"; WARN_COUNT=$(( WARN_COUNT + 1 )); }
 check_fail() { err "$*"; FAIL_COUNT=$(( FAIL_COUNT + 1 )); }
 
-header "local-ai-starter — System & Stack Doctor"
+ui_banner "local-ai-starter Doctor" "System, Docker, Security, GPU Offload & Service Health Check"
 
-# 1. Hardware
+# 1. System & Hardware
+header "System & Hardware"
 detect_hardware
 check_pass "OS: ${OS_TYPE} (${ARCH_TYPE}) | RAM: ${SYSTEM_RAM_GB} GB | GPU: ${GPU_NAME} (${VRAM_GB} GB usable VRAM)"
 info "Recommended hardware preset: ${RECOMMENDED_PRESET}"
 
-# 2. Disk Space
 FREE_GB="$(free_disk_gb "$REPO_ROOT")"
 if [ "$FREE_GB" -ge 10 ]; then
   check_pass "Free disk space: ~${FREE_GB} GB"
@@ -32,7 +32,8 @@ else
   check_warn "Low free disk space: ~${FREE_GB} GB (recommend at least 10 GB free)"
 fi
 
-# 3. Docker & .env Pre-read
+# 2. Docker & Configuration
+header "Docker & Local Configuration"
 ENV_FILE="${REPO_ROOT}/.env"
 OLLAMA_PORT="11434"
 WEBUI_PORT="3000"
@@ -56,9 +57,8 @@ else
   check_fail "Docker check failed."
 fi
 
-# 4. .env Configuration Audit
 if [ -f "$ENV_FILE" ]; then
-  check_pass "Found local configuration: ${ENV_FILE}"
+  check_pass "Found local configuration: .env"
   WEBUI_BIND="$(read_env_value "$ENV_FILE" "WEBUI_BIND_ADDR" || echo "127.0.0.1")"
   NO_CLOUD="$(read_env_value "$ENV_FILE" "OLLAMA_NO_CLOUD" || echo "0")"
   SECRET_KEY="$(read_env_value "$ENV_FILE" "WEBUI_SECRET_KEY" || echo "")"
@@ -72,7 +72,7 @@ if [ -f "$ENV_FILE" ]; then
   if [ "$WEBUI_BIND" = "127.0.0.1" ]; then
     check_pass "Open WebUI is bound strictly to localhost (127.0.0.1:${WEBUI_PORT})."
   else
-    check_warn "Open WebUI bind address is '${WEBUI_BIND}' (exposed beyond localhost — ensure firewall/auth is intended)."
+    check_warn "Open WebUI bind address is '${WEBUI_BIND}' (exposed beyond localhost — verify firewall/auth)."
   fi
 
   if [ "$NO_CLOUD" = "1" ]; then
@@ -84,28 +84,29 @@ else
   check_warn "No .env file found yet (run ./setup.sh to generate one). Checking default ports 11434 & 3000..."
 fi
 
-# 5. Ollama API & Installed Models
+# 3. Services & GPU Offload
+header "Services & GPU Offload"
 OLLAMA_URL="http://127.0.0.1:${OLLAMA_PORT}"
 if is_ollama_responding "$OLLAMA_URL"; then
   ver="$(curl --silent --max-time 3 "${OLLAMA_URL}/api/version" 2>/dev/null || echo "reachable")"
   check_pass "Ollama API responding at ${OLLAMA_URL} (${ver})"
   if [ -f "$ENV_FILE" ] || command -v ollama >/dev/null 2>&1; then
-    info "Installed Ollama models:"
+    printf "\n  %bInstalled models:%b\n" "$C_BOLD" "$C_RESET"
     if [ -f "$ENV_FILE" ]; then
       run_ollama_cmd "$REPO_ROOT" list 2>/dev/null | sed 's/^/    /' || true
-      info "Currently loaded models (GPU/CPU offload check via 'ollama ps'):"
+      printf "\n  %bCurrently loaded models (GPU/CPU offload via 'ollama ps'):%b\n" "$C_BOLD" "$C_RESET"
       run_ollama_cmd "$REPO_ROOT" ps 2>/dev/null | sed 's/^/    /' || true
     else
       ollama list 2>/dev/null | sed 's/^/    /' || true
-      info "Currently loaded models (GPU/CPU offload check via 'ollama ps'):"
+      printf "\n  %bCurrently loaded models (GPU/CPU offload via 'ollama ps'):%b\n" "$C_BOLD" "$C_RESET"
       ollama ps 2>/dev/null | sed 's/^/    /' || true
     fi
+    printf "\n"
   fi
 else
   check_warn "Ollama API is not responding at ${OLLAMA_URL}."
 fi
 
-# 6. Open WebUI Health
 WEBUI_URL="http://127.0.0.1:${WEBUI_PORT}"
 if is_webui_responding "$WEBUI_URL"; then
   check_pass "Open WebUI is healthy at ${WEBUI_URL}"
@@ -113,16 +114,18 @@ else
   check_warn "Open WebUI is not responding at ${WEBUI_URL}/health."
 fi
 
-# 7. Compose Containers (only if .env exists)
 if [ -f "$ENV_FILE" ] && command -v docker >/dev/null 2>&1; then
-  info "local-ai-starter container status:"
+  printf "\n  %bProject containers:%b\n" "$C_BOLD" "$C_RESET"
   (cd "$REPO_ROOT" && docker compose ps 2>/dev/null | sed 's/^/    /') || true
 fi
 
-header "Doctor Summary"
-printf "  Passed: %b%d%b  |  Warnings: %b%d%b  |  Failed: %b%d%b\n" \
-  "$C_GREEN" "$PASS_COUNT" "$C_RESET" \
-  "$C_YELLOW" "$WARN_COUNT" "$C_RESET" \
-  "$C_RED" "$FAIL_COUNT" "$C_RESET"
+# Summary Bar
+RULE="$(repeat_char "$BOX_H" 68)"
+printf "\n%b%s%b\n" "$C_DIM" "$RULE" "$C_RESET"
+printf "  %b%s %d passed%b    %b%s %d warnings%b    %b%s %d failed%b\n" \
+  "$C_BGREEN" "$SYM_OK" "$PASS_COUNT" "$C_RESET" \
+  "$C_BYELLOW" "$SYM_WARN" "$WARN_COUNT" "$C_RESET" \
+  "$C_BRED" "$SYM_ERR" "$FAIL_COUNT" "$C_RESET"
+printf "%b%s%b\n\n" "$C_DIM" "$RULE" "$C_RESET"
 
 [ "$FAIL_COUNT" -eq 0 ]

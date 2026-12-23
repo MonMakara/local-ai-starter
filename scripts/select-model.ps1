@@ -1,5 +1,5 @@
 ﻿# ==============================================================================
-# local-ai-starter — Hardware-Aware Model Selector (Windows PowerShell)
+# local-ai-starter - Hardware-Aware Model Selector (Windows PowerShell)
 # ==============================================================================
 [CmdletBinding()]
 param(
@@ -24,11 +24,10 @@ if (-not (Test-Path -LiteralPath $catalogPath)) {
 }
 
 $hw = Get-HardwareInfo
-Write-Host ""
 if ($hw.VramGb -gt 0) {
-    Write-Host "Hardware profile: $($hw.GpuName) ($($hw.VramGb) GB VRAM, $($hw.SystemRamGb) GB RAM)" -ForegroundColor Cyan
+    Write-Kv -Label "Hardware" -Value "$($hw.GpuName) ($($hw.VramGb) GB VRAM, $($hw.SystemRamGb) GB RAM)"
 } else {
-    Write-Host "Hardware profile: $($hw.GpuName) ($($hw.SystemRamGb) GB RAM)" -ForegroundColor Cyan
+    Write-Kv -Label "Hardware" -Value "$($hw.GpuName) ($($hw.SystemRamGb) GB RAM)"
 }
 
 $ollamaPort = Read-EnvValue -EnvFile (Join-Path $RepoRoot ".env") -Key "OLLAMA_PORT"
@@ -36,17 +35,18 @@ if (-not $ollamaPort) { $ollamaPort = "11434" }
 $ollamaReady = Test-OllamaResponding -BaseUrl "http://127.0.0.1:$ollamaPort"
 if ($ollamaReady) {
     Write-Host ""
-    Write-Host "Currently installed models:" -ForegroundColor Cyan
+    Write-Host "  Currently installed models:" -ForegroundColor White
     Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("list") | Out-Null
 }
 
 $catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $models = @($catalog.models)
+$tableRule = $script:BoxH * 98
 
 Write-Host ""
-Write-Host "Available models from models/catalog.json:" -ForegroundColor Cyan
-Write-Host ("  {0,-4} {1,-8} {2,-22} {3,-16} {4,-8} {5}" -f "#", "FIT", "MODEL TAG", "CATEGORY", "SIZE", "NOTES")
-Write-Host ("  " + ("-" * 100))
+Write-Host "  Model Catalog (matched to your hardware):" -ForegroundColor White
+Write-Host ("  {0,-4}  {1,-8}  {2,-20}  {3,-16}  {4,-8}  {5}" -f "#", "FIT", "MODEL TAG", "CATEGORY", "SIZE", "DESCRIPTION") -ForegroundColor DarkGray
+Write-Host "  $tableRule" -ForegroundColor DarkGray
 
 $rows = @()
 $idx = 0
@@ -61,21 +61,29 @@ foreach ($m in $models) {
     }
 
     $color = "Green"
-    $badge = "[FIT]  "
-    if ($fit -eq "TIGHT") { $color = "Yellow"; $badge = "[TIGHT]" }
-    elseif ($fit -eq "LARGE") { $color = "Red"; $badge = "[LARGE]" }
+    $badge = "$($script:SymFit) FIT  "
+    if ($fit -eq "TIGHT") { $color = "Yellow"; $badge = "$($script:SymTight) TIGHT" }
+    elseif ($fit -eq "LARGE") { $color = "Red"; $badge = "$($script:SymLarge) LARGE" }
 
-    Write-Host ("  [{0,2}] " -f $idx) -NoNewline
-    Write-Host $badge -ForegroundColor $color -NoNewline
-    Write-Host (" {0,-22} {1,-16} {2,5} GB {3}" -f $m.tag, $m.category, $m.size_gb, $m.description)
+    Write-Host ("  [{0,2}]  " -f $idx) -ForegroundColor Cyan -NoNewline
+    Write-Host ("{0,-8}  " -f $badge) -ForegroundColor $color -NoNewline
+    Write-Host ("{0,-20}  " -f $m.tag) -ForegroundColor White -NoNewline
+    Write-Host ("{0,-16}  {1,5} GB  " -f $m.category, $m.size_gb) -NoNewline
+    Write-Host $m.description -ForegroundColor DarkGray
 }
 
-Write-Host ""
-Write-Host "  Legend: [FIT] = full GPU speed  |  [TIGHT] = may reduce speed/context  |  [LARGE] = exceeds detected VRAM"
+Write-Host "  $tableRule" -ForegroundColor DarkGray
+Write-Host "  $($script:SymFit) FIT " -ForegroundColor Green -NoNewline
+Write-Host "full GPU speed   " -NoNewline
+Write-Host "$($script:SymTight) TIGHT " -ForegroundColor Yellow -NoNewline
+Write-Host "may reduce speed/context   " -NoNewline
+Write-Host "$($script:SymLarge) LARGE " -ForegroundColor Red -NoNewline
+Write-Host "exceeds VRAM"
 
 if ($List) { exit 0 }
 
 if (-not $ollamaReady) {
+    Write-Host ""
     Write-Warn "Ollama is not responding at http://127.0.0.1:$ollamaPort."
     Write-Info "Start your stack first ('docker compose up -d' or start native Ollama), then re-run .\scripts\select-model.bat."
     exit 1
@@ -89,7 +97,7 @@ function Pull-OneModel {
     )
     if ($Fit -eq "LARGE") {
         Write-Warn "$Tag exceeds your detected hardware budget and may run slowly or fail to load."
-        $ans = Read-Host "Continue downloading $Tag anyway? [y/N]"
+        $ans = Read-Prompt "Continue downloading $Tag anyway? [y/N]"
         if ($ans -notin @("y", "Y", "yes", "YES")) {
             Write-Info "Skipped $Tag."
             return
@@ -100,7 +108,7 @@ function Pull-OneModel {
     $needGb = [int][Math]::Ceiling($SizeGb) + 3
     if ($freeGb -gt 0 -and $SizeGb -gt 0 -and $freeGb -lt $needGb) {
         Write-Warn "Low disk space: ~$freeGb GB free, recommended at least $needGb GB for $Tag."
-        $ans = Read-Host "Proceed anyway? [y/N]"
+        $ans = Read-Prompt "Proceed anyway? [y/N]"
         if ($ans -notin @("y", "Y", "yes", "YES")) {
             Write-Info "Skipped $Tag."
             return
@@ -117,13 +125,13 @@ function Pull-OneModel {
 }
 
 Write-Host ""
-Write-Host "Options:"
-Write-Host "  Enter model numbers separated by commas (example: 5,7,16)"
-Write-Host "  [C] Download a custom model tag from https://ollama.com/library"
-Write-Host "  [R] Remove an installed model"
-Write-Host "  [U] Unload a loaded model from GPU VRAM (ollama stop)"
-Write-Host "  [S] Skip / Done"
-$selection = Read-Host "Your selection"
+Write-Host "  What would you like to do?" -ForegroundColor White
+Write-Host "    1,5,16  Download model(s) by number (comma-separated)"
+Write-Host "    [C]     Download any custom tag from https://ollama.com/library"
+Write-Host "    [R]     Remove an installed model"
+Write-Host "    [U]     Unload a loaded model from GPU VRAM (ollama stop)"
+Write-Host "    [S]     Skip / Done"
+$selection = Read-Prompt "Your choice [S]"
 
 if ([string]::IsNullOrWhiteSpace($selection) -or $selection -in @("s", "S", "q", "Q")) {
     Write-Info "No model changes made."
@@ -131,7 +139,7 @@ if ([string]::IsNullOrWhiteSpace($selection) -or $selection -in @("s", "S", "q",
 }
 
 if ($selection -in @("c", "C")) {
-    $customTag = Read-Host "Enter exact Ollama model tag (e.g., mistral:7b or phi4:14b)"
+    $customTag = Read-Prompt "Enter exact Ollama model tag (e.g., mistral:7b or phi4:14b)"
     if (-not [string]::IsNullOrWhiteSpace($customTag)) {
         Pull-OneModel -Tag $customTag.Trim() -SizeGb 0 -Fit "CUSTOM"
     }
@@ -139,7 +147,7 @@ if ($selection -in @("c", "C")) {
 }
 
 if ($selection -in @("r", "R")) {
-    $rmTag = Read-Host "Enter exact installed model tag to remove"
+    $rmTag = Read-Prompt "Enter exact installed model tag to remove"
     if (-not [string]::IsNullOrWhiteSpace($rmTag)) {
         $ok = Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("rm", $rmTag.Trim())
         if ($ok) { Write-Ok "Removed $($rmTag.Trim())." } else { Write-Err "Could not remove $($rmTag.Trim())." }
@@ -149,9 +157,9 @@ if ($selection -in @("r", "R")) {
 
 if ($selection -in @("u", "U")) {
     Write-Host ""
-    Write-Host "Currently loaded models:" -ForegroundColor Cyan
+    Write-Host "  Currently loaded models:" -ForegroundColor White
     Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("ps") | Out-Null
-    $stopTag = Read-Host "Enter exact model tag to unload from VRAM"
+    $stopTag = Read-Prompt "Enter exact model tag to unload from VRAM"
     if (-not [string]::IsNullOrWhiteSpace($stopTag)) {
         $ok = Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("stop", $stopTag.Trim())
         if ($ok) { Write-Ok "Unloaded $($stopTag.Trim()) from VRAM." } else { Write-Err "Could not unload $($stopTag.Trim())." }

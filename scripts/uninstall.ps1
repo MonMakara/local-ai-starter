@@ -1,12 +1,12 @@
 ﻿# ==============================================================================
-# local-ai-starter — Safe Uninstall (Windows PowerShell)
+# local-ai-starter - Safe Uninstall (Windows PowerShell)
 # ==============================================================================
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Split-Path -Parent $ScriptDir
 . (Join-Path $ScriptDir "lib.ps1")
 
-Write-Header "local-ai-starter — Safe Uninstall"
+Write-Header "local-ai-starter - Safe Uninstall"
 
 if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot ".env"))) {
     Write-Warn "No .env found in $RepoRoot. Nothing to uninstall."

@@ -38,27 +38,19 @@ USAGE
 done
 
 ENV_FILE="${SCRIPT_DIR}/.env"
-CATALOG_FILE="${SCRIPT_DIR}/models/catalog.json"
 
-printf "%b" "$C_BOLD$C_CYAN"
-cat <<'BANNER'
-========================================================================
-   local-ai-starter — Private Local AI Setup (Ollama + Open WebUI)
-========================================================================
-BANNER
-printf "%b\n" "$C_RESET"
+ui_banner "local-ai-starter" "Private, Hardware-Tuned Local AI Stack (Ollama + Open WebUI)"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  warn "DRY-RUN MODE enabled: no files, containers, or services will be modified."
+  warn "DRY-RUN MODE enabled — preview only; no files or containers will be modified."
 else
-  # Ensure helper scripts are executable (covers GitHub ZIP downloads)
   chmod +x "${SCRIPT_DIR}/setup.sh" "${SCRIPT_DIR}/scripts/"*.sh 2>/dev/null || true
 fi
 
 # ------------------------------------------------------------------------------
 # Step 1: Prerequisites & Disk Space
 # ------------------------------------------------------------------------------
-header "Step 1/6 — Checking Prerequisites"
+ui_step 1 6 "Checking Prerequisites"
 detect_hardware
 ok "Operating System: ${OS_TYPE} (${ARCH_TYPE})"
 
@@ -69,12 +61,12 @@ if ! check_docker; then
     exit 1
   fi
 else
-  ok "Docker and Docker Compose v2 are running."
+  ok "Docker Engine and Docker Compose v2 are ready."
 fi
 
 FREE_GB="$(free_disk_gb "$SCRIPT_DIR")"
 if [ "$FREE_GB" -gt 0 ] && [ "$FREE_GB" -lt 10 ]; then
-  warn "Low free disk space detected (~${FREE_GB} GB). Docker images + a 7B-9B model typically need 12-15 GB."
+  warn "Low free disk space (~${FREE_GB} GB). Docker images + a 7B-9B model typically need 12-15 GB."
 elif [ "$FREE_GB" -gt 0 ]; then
   ok "Available disk space: ~${FREE_GB} GB"
 fi
@@ -82,22 +74,22 @@ fi
 # ------------------------------------------------------------------------------
 # Step 2: Hardware Auto-Detection
 # ------------------------------------------------------------------------------
-header "Step 2/6 — Detecting Hardware"
-info "System RAM : ${SYSTEM_RAM_GB} GB"
-info "GPU        : ${GPU_NAME}"
+ui_step 2 6 "Detecting Hardware"
+ui_kv "System RAM" "${SYSTEM_RAM_GB} GB"
+ui_kv "GPU" "${GPU_NAME}"
 if [ "$GPU_VENDOR" = "apple" ]; then
-  info "Usable VRAM: ~${VRAM_GB} GB (Apple Unified Memory / Metal)"
+  ui_kv "Usable VRAM" "~${VRAM_GB} GB (Apple Unified Memory / Metal)"
 elif [ "$VRAM_GB" -gt 0 ]; then
-  info "VRAM       : ${VRAM_GB} GB (${GPU_COUNT} GPU(s) detected)"
+  ui_kv "VRAM" "${VRAM_GB} GB (${GPU_COUNT} GPU(s) detected)"
 else
-  info "VRAM       : None (CPU inference mode)"
+  ui_kv "VRAM" "None (CPU inference mode)"
 fi
-ok "Recommended hardware preset: ${RECOMMENDED_PRESET}"
+ok "Recommended preset: ${C_BOLD}${RECOMMENDED_PRESET}${C_RESET}"
 
 # ------------------------------------------------------------------------------
 # Step 3: Runtime Mode & Port Conflict Detection (Safe for Existing Setups!)
 # ------------------------------------------------------------------------------
-header "Step 3/6 — Checking Ports & Existing Services"
+ui_step 3 6 "Checking Ports & Existing Services"
 
 OLLAMA_MODE="docker"
 COMPOSE_FILE="docker-compose.yml"
@@ -132,25 +124,24 @@ elif [ "$OS_TYPE" = "macos" ]; then
   COMPOSE_FILE="compose/host-ollama-macos.yml"
   OLLAMA_BASE_URL="http://host.docker.internal:11434"
   if [ "$HOST_OLLAMA_UP" -eq 1 ]; then
-    ok "Native macOS Ollama is already running on http://127.0.0.1:11434"
+    ok "Native macOS Ollama is running at http://127.0.0.1:11434"
   else
-    warn "Native macOS Ollama is not responding on http://127.0.0.1:11434 yet."
-    info "Install/start Ollama for macOS from https://ollama.com/download/mac before chatting."
+    warn "Native macOS Ollama is not responding at http://127.0.0.1:11434 yet."
+    info "Install & open Ollama for Mac (https://ollama.com/download/mac) before chatting."
   fi
 else
-  # Linux runtime detection
   if [ "$HOST_OLLAMA_UP" -eq 1 ]; then
-    ok "Existing Ollama server detected on http://127.0.0.1:11434!"
+    ok "Existing Ollama server detected at http://127.0.0.1:11434"
     if [ "$DRY_RUN" -eq 1 ]; then
-      info "[Dry-Run] Would offer: (1) Reuse existing host Ollama [Recommended] or (2) Run isolated Docker Ollama on a free port."
+      info "[Dry-Run] Would offer: (1) Reuse existing host Ollama [Recommended] or (2) Isolated Docker Ollama."
       OLLAMA_MODE="host"
       COMPOSE_FILE="compose/host-ollama-linux.yml"
       OLLAMA_BASE_URL="http://127.0.0.1:11434"
     else
-      printf "\nHow would you like to connect Ollama?\n"
-      printf "  [1] Reuse your existing host Ollama at 127.0.0.1:11434 (Recommended — zero duplicate models)\n"
-      printf "  [2] Run a separate isolated Docker Ollama container on a different port\n"
-      printf "Choose [1/2] (default 1): "
+      printf "\n  %bHow would you like to connect Ollama?%b\n" "$C_BOLD" "$C_RESET"
+      printf "    %b[1]%b Reuse existing host Ollama at 127.0.0.1:11434 %b(Recommended — zero duplicate models)%b\n" "$C_BCYAN" "$C_RESET" "$C_GREEN" "$C_RESET"
+      printf "    %b[2]%b Run an isolated Docker Ollama container on a separate port\n" "$C_BCYAN" "$C_RESET"
+      ui_prompt "Choose [1/2] (default 1): "
       read -r ollama_choice || ollama_choice=""
       ollama_choice="${ollama_choice:-1}"
       if [ "$ollama_choice" = "2" ]; then
@@ -167,27 +158,28 @@ else
     fi
   elif is_port_in_use 11434; then
     OLLAMA_PORT="$(find_next_free_port 11435)"
-    warn "Port 11434 is used by another process. Docker Ollama will use 127.0.0.1:${OLLAMA_PORT}."
+    warn "Port 11434 is used by another process — Docker Ollama will use 127.0.0.1:${OLLAMA_PORT}."
   fi
 fi
 
-# If running Ollama in Docker on Linux, check GPU passthrough safely
+# If running Ollama in Docker on Linux, verify GPU passthrough safely
 if [ "$OS_TYPE" != "macos" ] && [ "$OLLAMA_MODE" = "docker" ]; then
   if [ "$GPU_VENDOR" = "nvidia" ]; then
     if check_docker_nvidia_support; then
       COMPOSE_FILE="docker-compose.yml:compose/nvidia.yml"
       ok "NVIDIA Docker GPU runtime detected — enabling compose/nvidia.yml."
     else
-      warn "NVIDIA GPU (${GPU_NAME}) found on host, but Docker NVIDIA runtime was NOT detected!"
-      printf "\nTo enable GPU inside Docker on Linux, install NVIDIA Container Toolkit:\n"
-      printf "  https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html\n"
-      printf "  Then run: sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker\n\n"
+      warn "NVIDIA GPU (${GPU_NAME}) found on host, but Docker NVIDIA runtime was NOT detected."
+      printf "\n  %bTo enable GPU inside Docker on Linux:%b\n" "$C_BOLD" "$C_RESET"
+      printf "    1. Install NVIDIA Container Toolkit:\n"
+      printf "       https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html\n"
+      printf "    2. Run: sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker\n\n"
       if [ "$DRY_RUN" -eq 1 ]; then
         info "[Dry-Run] Would offer to exit & install GPU toolkit, or continue in CPU mode."
       else
-        printf "  [1] Exit now so I can install NVIDIA Container Toolkit (Recommended)\n"
-        printf "  [2] Continue in CPU-only mode for now\n"
-        printf "Choose [1/2] (default 1): "
+        printf "    %b[1]%b Exit now so I can install NVIDIA Container Toolkit %b(Recommended)%b\n" "$C_BCYAN" "$C_RESET" "$C_GREEN" "$C_RESET"
+        printf "    %b[2]%b Continue in CPU-only mode for now\n" "$C_BCYAN" "$C_RESET"
+        ui_prompt "Choose [1/2] (default 1): "
         read -r gpu_choice || gpu_choice=""
         gpu_choice="${gpu_choice:-1}"
         if [ "$gpu_choice" != "2" ]; then
@@ -205,7 +197,7 @@ if [ "$OS_TYPE" != "macos" ] && [ "$OLLAMA_MODE" = "docker" ]; then
   fi
 fi
 
-# Check WebUI port (handle re-runs cleanly if our own container already holds EXISTING_WEBUI_PORT)
+# Check WebUI port (keep our own port automatically on re-runs)
 EXISTING_WEBUI_PORT=""
 OWN_WEBUI_RUNNING=0
 if [ -f "$ENV_FILE" ]; then
@@ -221,20 +213,20 @@ if [ "$OWN_WEBUI_RUNNING" -eq 1 ] && [ -n "$EXISTING_WEBUI_PORT" ]; then
 elif is_port_in_use "$WEBUI_PORT"; then
   SUGGESTED_PORT="$(find_next_free_port 3001)"
   if is_webui_responding "http://127.0.0.1:${WEBUI_PORT}"; then
-    warn "Port ${WEBUI_PORT} already has a running Open WebUI instance!"
+    warn "Port ${WEBUI_PORT} already has a running Open WebUI instance."
   else
     warn "Port ${WEBUI_PORT} is already in use by another application."
   fi
-  info "Next available localhost port: ${SUGGESTED_PORT}"
+  info "Next available localhost port: ${C_BOLD}${SUGGESTED_PORT}${C_RESET}"
   if [ "$DRY_RUN" -eq 1 ]; then
     WEBUI_PORT="$SUGGESTED_PORT"
   else
     while true; do
-      printf "Enter Open WebUI port 1024-65535 (default %s): " "$SUGGESTED_PORT"
+      ui_prompt "Enter Open WebUI port 1024-65535 (default ${SUGGESTED_PORT}): "
       read -r custom_port || custom_port=""
       custom_port="${custom_port:-$SUGGESTED_PORT}"
       if ! is_valid_port "$custom_port"; then
-        warn "Invalid port '${custom_port}'. Please enter a number between 1024 and 65535."
+        warn "Invalid port '${custom_port}'. Enter a number between 1024 and 65535."
         continue
       fi
       if is_port_in_use "$custom_port"; then
@@ -252,18 +244,18 @@ fi
 # ------------------------------------------------------------------------------
 # Step 4: Hardware Preset & .env Configuration
 # ------------------------------------------------------------------------------
-header "Step 4/6 — Configuring Hardware Preset & .env"
+ui_step 4 6 "Configuring Hardware Preset & .env"
 
 PRESET_KEY="$RECOMMENDED_PRESET"
 if [ "$DRY_RUN" -eq 0 ]; then
-  printf "Available hardware presets:\n"
-  printf "  [1] cpu-only       — No GPU / < 4 GB VRAM (4K context)\n"
-  printf "  [2] vram-4-6gb     — 4-6 GB VRAM GPU (4K context, Q8 KV cache)\n"
-  printf "  [3] vram-8gb       — 8 GB VRAM GPU (8K context, Flash Attention, Q8 KV cache)\n"
-  printf "  [4] vram-12-16gb   — 12-16 GB VRAM GPU (16K context, Flash Attention, Q8 KV cache)\n"
-  printf "  [5] vram-24gb-plus — 24 GB+ VRAM GPU (32K context, 2 parallel slots)\n"
-  printf "  [6] apple-silicon  — macOS Apple Silicon (Metal Unified Memory)\n"
-  printf "Press Enter to accept recommended [%s], or pick 1-6: " "$RECOMMENDED_PRESET"
+  printf "  %bChoose a hardware tuning preset:%b\n" "$C_BOLD" "$C_RESET"
+  printf "    %b[1]%b %-14s %bNo GPU / < 4 GB VRAM   (4K context)%b\n" "$C_BCYAN" "$C_RESET" "cpu-only" "$C_DIM" "$C_RESET"
+  printf "    %b[2]%b %-14s %b4-6 GB VRAM GPU        (4K context, Q8 KV cache)%b\n" "$C_BCYAN" "$C_RESET" "vram-4-6gb" "$C_DIM" "$C_RESET"
+  printf "    %b[3]%b %-14s %b8 GB VRAM GPU          (8K context, Flash Attn, Q8 KV)%b\n" "$C_BCYAN" "$C_RESET" "vram-8gb" "$C_DIM" "$C_RESET"
+  printf "    %b[4]%b %-14s %b12-16 GB VRAM GPU      (16K context, Flash Attn, Q8 KV)%b\n" "$C_BCYAN" "$C_RESET" "vram-12-16gb" "$C_DIM" "$C_RESET"
+  printf "    %b[5]%b %-14s %b24 GB+ VRAM GPU        (32K context, 2 parallel slots)%b\n" "$C_BCYAN" "$C_RESET" "vram-24gb-plus" "$C_DIM" "$C_RESET"
+  printf "    %b[6]%b %-14s %bmacOS Apple Silicon    (Metal Unified Memory)%b\n" "$C_BCYAN" "$C_RESET" "apple-silicon" "$C_DIM" "$C_RESET"
+  ui_prompt "Press Enter for recommended [${RECOMMENDED_PRESET}], or pick 1-6: "
   read -r preset_choice || preset_choice=""
   case "${preset_choice:-}" in
     1) PRESET_KEY="cpu-only" ;;
@@ -273,7 +265,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     5) PRESET_KEY="vram-24gb-plus" ;;
     6) PRESET_KEY="apple-silicon" ;;
     "") PRESET_KEY="$RECOMMENDED_PRESET" ;;
-    *) warn "Unrecognized choice; using recommended preset: ${RECOMMENDED_PRESET}" ;;
+    *) warn "Unrecognized choice — keeping recommended preset: ${RECOMMENDED_PRESET}" ;;
   esac
 fi
 
@@ -291,21 +283,21 @@ P_NO_CLOUD="$(read_env_value "$PRESET_FILE" "OLLAMA_NO_CLOUD" || echo "1")"
 P_FLASH_ATTN="$(read_env_value "$PRESET_FILE" "OLLAMA_FLASH_ATTENTION" || echo "1")"
 P_KV_CACHE="$(read_env_value "$PRESET_FILE" "OLLAMA_KV_CACHE_TYPE" || echo "q8_0")"
 
-info "Selected preset  : ${PRESET_KEY}"
-info "Compose stack    : ${COMPOSE_FILE}"
-info "Ollama mode/URL  : ${OLLAMA_MODE} (${OLLAMA_BASE_URL})"
-info "Open WebUI URL   : http://${WEBUI_BIND_ADDR}:${WEBUI_PORT}"
-info "Ollama tuning    : context=${P_CONTEXT}, flash_attn=${P_FLASH_ATTN}, kv_cache=${P_KV_CACHE}, keep_alive=${P_KEEP_ALIVE}"
+printf "\n"
+ui_kv "Preset" "${PRESET_KEY}"
+ui_kv "Compose Stack" "${COMPOSE_FILE}"
+ui_kv "Ollama Mode" "${OLLAMA_MODE} (${OLLAMA_BASE_URL})"
+ui_kv "Open WebUI URL" "http://${WEBUI_BIND_ADDR}:${WEBUI_PORT}"
+ui_kv "Ollama Tuning" "context=${P_CONTEXT}, flash_attn=${P_FLASH_ATTN}, kv_cache=${P_KV_CACHE}, keep_alive=${P_KEEP_ALIVE}"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  header "Step 5/6 — Service Launch (Skipped in Dry-Run)"
+  ui_step 5 6 "Service Launch (Skipped in Dry-Run)"
   info "[Dry-Run] Would write .env (preserving WEBUI_SECRET_KEY if present) and run: docker compose up -d"
 
-  header "Step 6/6 — Compatible Models Preview (from models/catalog.json)"
+  ui_step 6 6 "Compatible Models Preview (models/catalog.json)"
   bash "${SCRIPT_DIR}/scripts/select-model.sh" --list
 
-  header "Dry-Run Complete"
-  ok "No files or containers were modified. Run './setup.sh' without --dry-run when ready."
+  ui_banner "Dry-Run Complete" "No changes were made. Run ./setup.sh whenever you're ready!" "$C_BGREEN"
   exit 0
 fi
 
@@ -315,7 +307,7 @@ if [ -f "$ENV_FILE" ]; then
   EXISTING_KEY="$(read_env_value "$ENV_FILE" "WEBUI_SECRET_KEY" || true)"
   if [ -n "$EXISTING_KEY" ] && [ "$EXISTING_KEY" != "CHANGE_ME_RUN_SETUP_OR_OPENSSL_RAND_HEX_32" ]; then
     SECRET_KEY="$EXISTING_KEY"
-    ok "Preserved existing WEBUI_SECRET_KEY from .env (existing logins remain valid)."
+    ok "Preserved existing WEBUI_SECRET_KEY from .env (existing logins stay valid)."
   fi
   cp "$ENV_FILE" "${ENV_FILE}.bak"
   info "Backed up previous .env to .env.bak"
@@ -362,75 +354,64 @@ DO_NOT_TRACK=true
 ANONYMIZED_TELEMETRY=false
 EOF
 chmod 600 "$ENV_FILE" 2>/dev/null || true
-ok "Wrote ${ENV_FILE} (mode 600)."
+ok "Saved local configuration to .env (mode 600)."
 
 # ------------------------------------------------------------------------------
-# Step 5: Launch Services & Wait for Healthchecks
+# Step 5: Launch Services & Wait with Clean Spinner
 # ------------------------------------------------------------------------------
-header "Step 5/6 — Starting Local AI Stack"
-info "Pulling/starting Docker services (this may take a few minutes on first run)..."
+ui_step 5 6 "Starting Local AI Stack"
+info "Starting Docker services (first image pull may take a few minutes)..."
+printf "\n"
 (
   cd "$SCRIPT_DIR"
   docker compose up -d
 )
+printf "\n"
 
-# Wait for Ollama
 OLLAMA_CHECK_URL="http://127.0.0.1:${OLLAMA_PORT}"
-info "Waiting for Ollama API at ${OLLAMA_CHECK_URL} ..."
-waited=0
-while ! is_ollama_responding "$OLLAMA_CHECK_URL"; do
-  if [ "$waited" -ge 60 ]; then
-    warn "Ollama did not respond within 60s. Check logs with: docker compose logs ollama"
-    break
-  fi
-  sleep 2
-  waited=$(( waited + 2 ))
-done
-if is_ollama_responding "$OLLAMA_CHECK_URL"; then
+WAIT_ELAPSED=0
+if wait_for_url "${OLLAMA_CHECK_URL}/api/version" "Waiting for Ollama API (${OLLAMA_CHECK_URL})..." 60; then
   ok "Ollama API is ready!"
+else
+  warn "Ollama did not respond within 60s. Inspect logs with: docker compose logs ollama"
 fi
 
-# Wait for Open WebUI (first boot downloads local embedding model from HuggingFace & initializes SQLite)
 WEBUI_CHECK_URL="http://127.0.0.1:${WEBUI_PORT}"
-info "Waiting for Open WebUI at ${WEBUI_CHECK_URL}/health ..."
-info "(First boot downloads Open WebUI's local embedding model & initializes DB — usually 1-4 minutes once.)"
-waited=0
-while ! is_webui_responding "$WEBUI_CHECK_URL"; do
-  if [ "$waited" -ge 300 ]; then
-    warn "Open WebUI is still starting after 300s. Check logs with: docker compose logs -f open-webui"
-    break
+info "First launch initializes the local DB & embedding model (~1-4 min once)."
+WAIT_ELAPSED=0
+if wait_for_url "${WEBUI_CHECK_URL}/health" "Initializing Open WebUI (${WEBUI_CHECK_URL})..." 300; then
+  if [ "$WAIT_ELAPSED" -gt 0 ]; then
+    ok "Open WebUI is healthy and ready! ($(format_duration "$WAIT_ELAPSED"))"
+  else
+    ok "Open WebUI is healthy and ready!"
   fi
-  sleep 3
-  waited=$(( waited + 3 ))
-  if [ $(( waited % 15 )) -eq 0 ]; then
-    info "Still initializing Open WebUI (${waited}s elapsed)..."
-  fi
-done
-if is_webui_responding "$WEBUI_CHECK_URL"; then
-  ok "Open WebUI is healthy and ready!"
+else
+  warn "Open WebUI is still starting after 5 min. Follow logs with: docker compose logs -f open-webui"
 fi
 
 # ------------------------------------------------------------------------------
 # Step 6: Hardware-Matched Model Selection & Download
 # ------------------------------------------------------------------------------
-header "Step 6/6 — Select AI Model(s) to Download"
+ui_step 6 6 "Select AI Model(s) to Download"
 bash "${SCRIPT_DIR}/scripts/select-model.sh"
 
 # ------------------------------------------------------------------------------
-# Completion Summary
+# Polished Completion Card
 # ------------------------------------------------------------------------------
-header "Setup Complete!"
-printf "%b  Open WebUI URL :%b http://%s:%s\n" "$C_BOLD" "$C_RESET" "$WEBUI_BIND_ADDR" "$WEBUI_PORT"
-printf "%b  Ollama Mode    :%b %s (%s)\n" "$C_BOLD" "$C_RESET" "$OLLAMA_MODE" "$OLLAMA_BASE_URL"
-printf "%b  Hardware Preset:%b %s\n\n" "$C_BOLD" "$C_RESET" "$PRESET_KEY"
+ui_banner "Setup Complete — Your Local AI Is Ready!" "Everything is running locally on 127.0.0.1." "$C_BGREEN"
 
-printf "%bFirst-time login note:%b\n" "$C_YELLOW" "$C_RESET"
-printf "  When you open http://%s:%s, Open WebUI asks you to create an Admin account.\n" "$WEBUI_BIND_ADDR" "$WEBUI_PORT"
-printf "  This account is stored 100%% locally in your Docker volume — nothing is sent to the cloud.\n\n"
+ui_kv "Open WebUI" "${C_BGREEN}${C_UNDERLINE}http://${WEBUI_BIND_ADDR}:${WEBUI_PORT}${C_RESET}"
+ui_kv "Ollama API" "${OLLAMA_MODE} (${OLLAMA_BASE_URL})"
+ui_kv "Hardware Preset" "${PRESET_KEY}"
 
-printf "%bUseful day-2 commands:%b\n" "$C_BOLD" "$C_RESET"
-printf "  Add or remove models : ./scripts/select-model.sh\n"
-printf "  Check health & GPU   : ./scripts/doctor.sh\n"
-printf "  Update containers    : ./scripts/update.sh\n"
-printf "  Stop / Start / Logs  : docker compose down  |  up -d  |  logs -f\n"
-printf "  Full control guide   : docs/USAGE.md\n"
+printf "\n  %b%s First-time login note:%b\n" "$C_BYELLOW" "$SYM_INFO" "$C_RESET"
+printf "    Create your Admin account at http://%s:%s.\n" "$WEBUI_BIND_ADDR" "$WEBUI_PORT"
+printf "    It is stored %b100%% locally%b in your Docker volume — nothing goes to the cloud.\n\n" "$C_BOLD" "$C_RESET"
+
+printf "  %bEveryday Commands:%b\n" "$C_BOLD" "$C_RESET"
+ui_kv "Manage models" "./scripts/select-model.sh"
+ui_kv "Health & GPU" "./scripts/doctor.sh"
+ui_kv "Update stack" "./scripts/update.sh"
+ui_kv "Stop / Start" "docker compose down  |  docker compose up -d"
+ui_kv "Control guide" "docs/USAGE.md"
+printf "\n"

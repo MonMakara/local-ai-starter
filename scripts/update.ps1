@@ -1,12 +1,12 @@
 ﻿# ==============================================================================
-# local-ai-starter — Safe Stack Updater (Windows PowerShell)
+# local-ai-starter - Safe Stack Updater (Windows PowerShell)
 # ==============================================================================
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Split-Path -Parent $ScriptDir
 . (Join-Path $ScriptDir "lib.ps1")
 
-Write-Header "local-ai-starter — Safe Update"
+Write-Header "local-ai-starter - Safe Update"
 
 if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot ".env"))) {
     Write-Err "No .env file found. Run .\setup.bat first."

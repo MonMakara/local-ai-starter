@@ -1,10 +1,5 @@
 ﻿# ==============================================================================
-# local-ai-starter — Guided Interactive Setup (Windows PowerShell 5.1 & 7+)
-# ==============================================================================
-# Usage:
-#   .\setup.bat              Recommended (bypasses ExecutionPolicy automatically)
-#   .\setup.ps1              Direct PowerShell invocation
-#   .\setup.bat -DryRun      Preview hardware, ports & models without making changes
+# local-ai-starter - Guided Interactive Setup (Windows PowerShell 5.1 & 7+)
 # ==============================================================================
 [CmdletBinding()]
 param(
@@ -18,7 +13,7 @@ $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 if ($Help) {
     Write-Host @"
-local-ai-starter — Cross-platform Local AI Setup (Ollama + Open WebUI)
+local-ai-starter - Cross-platform Local AI Setup (Ollama + Open WebUI)
 
 Usage:
   .\setup.bat              Run guided setup (recommended on Windows)
@@ -28,12 +23,10 @@ Usage:
     exit 0
 }
 
-Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "   local-ai-starter — Private Local AI Setup (Ollama + Open WebUI)" -ForegroundColor Cyan
-Write-Host "========================================================================" -ForegroundColor Cyan
+Write-Banner -Title "local-ai-starter" -Subtitle "Private, Hardware-Tuned Local AI Stack (Ollama + Open WebUI)"
 
 if ($DryRun) {
-    Write-Warn "DRY-RUN MODE enabled: no files, containers, or services will be modified."
+    Write-Warn "DRY-RUN MODE enabled - preview only; no files or containers will be modified."
 }
 
 $EnvFile = Join-Path $RepoRoot ".env"
@@ -41,7 +34,7 @@ $EnvFile = Join-Path $RepoRoot ".env"
 # ------------------------------------------------------------------------------
 # Step 1: Prerequisites & Disk Space
 # ------------------------------------------------------------------------------
-Write-Header "Step 1/6 — Checking Prerequisites"
+Write-Step -Current 1 -Total 6 -Title "Checking Prerequisites"
 $hw = Get-HardwareInfo
 Write-Ok "Operating System: Windows"
 
@@ -53,7 +46,7 @@ if (-not $dockerOk) {
         exit 1
     }
 } else {
-    Write-Ok "Docker Desktop and Docker Compose v2 are running."
+    Write-Ok "Docker Desktop and Docker Compose v2 are ready."
 }
 
 $freeGb = Get-FreeDiskGb -TargetPath $RepoRoot
@@ -66,20 +59,20 @@ if ($freeGb -gt 0 -and $freeGb -lt 10) {
 # ------------------------------------------------------------------------------
 # Step 2: Hardware Auto-Detection
 # ------------------------------------------------------------------------------
-Write-Header "Step 2/6 — Detecting Hardware"
-Write-Info "System RAM : $($hw.SystemRamGb) GB"
-Write-Info "GPU        : $($hw.GpuName)"
+Write-Step -Current 2 -Total 6 -Title "Detecting Hardware"
+Write-Kv -Label "System RAM" -Value "$($hw.SystemRamGb) GB"
+Write-Kv -Label "GPU" -Value $hw.GpuName
 if ($hw.VramGb -gt 0) {
-    Write-Info "VRAM       : $($hw.VramGb) GB ($($hw.GpuCount) GPU(s) detected)"
+    Write-Kv -Label "VRAM" -Value "$($hw.VramGb) GB ($($hw.GpuCount) GPU(s) detected)"
 } else {
-    Write-Info "VRAM       : None (CPU inference mode)"
+    Write-Kv -Label "VRAM" -Value "None (CPU inference mode)"
 }
-Write-Ok "Recommended hardware preset: $($hw.RecommendedPreset)"
+Write-Ok "Recommended preset: $($hw.RecommendedPreset)"
 
 # ------------------------------------------------------------------------------
 # Step 3: Runtime Mode & Port Conflict Detection
 # ------------------------------------------------------------------------------
-Write-Header "Step 3/6 — Checking Ports & Existing Services"
+Write-Step -Current 3 -Total 6 -Title "Checking Ports & Existing Services"
 
 $ollamaMode = "docker"
 $composeFile = "docker-compose.yml"
@@ -113,18 +106,18 @@ if ($ownOllamaRunning) {
     $ollamaBaseUrl = "http://ollama:11434"
     Write-Ok "Keeping existing local-ai-starter Docker Ollama on port $ollamaPort."
 } elseif (Test-OllamaResponding -BaseUrl "http://127.0.0.1:11434") {
-    Write-Ok "Existing Ollama server detected on http://127.0.0.1:11434!"
+    Write-Ok "Existing Ollama server detected at http://127.0.0.1:11434"
     if ($DryRun) {
-        Write-Info "[Dry-Run] Would offer: (1) Reuse existing host Ollama or (2) Isolated Docker Ollama on free port."
+        Write-Info "[Dry-Run] Would offer: (1) Reuse existing host Ollama or (2) Isolated Docker Ollama."
         $ollamaMode = "host"
         $composeFile = "compose/host-ollama-macos.yml"
         $ollamaBaseUrl = "http://host.docker.internal:11434"
     } else {
         Write-Host ""
-        Write-Host "How would you like to connect Ollama?"
-        Write-Host "  [1] Reuse your existing Windows Ollama at 127.0.0.1:11434 (Recommended)"
-        Write-Host "  [2] Run a separate isolated Docker Ollama container on another port"
-        $choice = Read-Host "Choose [1/2] (default 1)"
+        Write-Host "  How would you like to connect Ollama?" -ForegroundColor White
+        Write-Host "    [1] Reuse existing Windows Ollama at 127.0.0.1:11434 (Recommended)" -ForegroundColor Cyan
+        Write-Host "    [2] Run an isolated Docker Ollama container on a separate port"
+        $choice = Read-Prompt "Choose [1/2] (default 1)"
         if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
         if ($choice -eq "2") {
             $ollamaMode = "docker"
@@ -140,12 +133,12 @@ if ($ownOllamaRunning) {
     }
 } elseif (Test-PortInUse -Port 11434) {
     $ollamaPort = Get-NextFreePort -StartPort 11435
-    Write-Warn "Port 11434 is used by another process. Docker Ollama will use 127.0.0.1:$ollamaPort."
+    Write-Warn "Port 11434 is used by another process - Docker Ollama will use 127.0.0.1:$ollamaPort."
 }
 
 if ($ollamaMode -eq "docker" -and $hw.GpuVendor -eq "nvidia") {
     $composeFile = "docker-compose.yml:compose/nvidia.yml"
-    Write-Ok "NVIDIA GPU detected — enabling compose/nvidia.yml (uses Docker Desktop WSL2 GPU passthrough)."
+    Write-Ok "NVIDIA GPU detected - enabling compose/nvidia.yml (WSL2 GPU passthrough)."
 }
 
 $existingWebUiPort = $null
@@ -172,7 +165,7 @@ if ($ownWebUiRunning -and ($existingWebUiPort -match "^\d+$")) {
 } elseif (Test-PortInUse -Port $webuiPort) {
     $suggestedPort = Get-NextFreePort -StartPort 3001
     if (Test-WebUiResponding -BaseUrl "http://127.0.0.1:$webuiPort") {
-        Write-Warn "Port $webuiPort already has a running Open WebUI instance!"
+        Write-Warn "Port $webuiPort already has a running Open WebUI instance."
     } else {
         Write-Warn "Port $webuiPort is already in use by another application."
     }
@@ -181,10 +174,10 @@ if ($ownWebUiRunning -and ($existingWebUiPort -match "^\d+$")) {
         $webuiPort = $suggestedPort
     } else {
         while ($true) {
-            $customPort = Read-Host "Enter Open WebUI port 1024-65535 (default $suggestedPort)"
+            $customPort = Read-Prompt "Enter Open WebUI port 1024-65535 (default $suggestedPort)"
             if ([string]::IsNullOrWhiteSpace($customPort)) { $customPort = "$suggestedPort" }
             if (-not (Test-ValidPort -Value $customPort)) {
-                Write-Warn "Invalid port '$customPort'. Please enter a number between 1024 and 65535."
+                Write-Warn "Invalid port '$customPort'. Enter a number between 1024 and 65535."
                 continue
             }
             if (Test-PortInUse -Port ([int]$customPort)) {
@@ -200,19 +193,19 @@ if ($ownWebUiRunning -and ($existingWebUiPort -match "^\d+$")) {
 }
 
 # ------------------------------------------------------------------------------
-# Step 4: Hardware Preset & Safe .env Generation (UTF-8 without BOM!)
+# Step 4: Hardware Preset & Safe .env Generation
 # ------------------------------------------------------------------------------
-Write-Header "Step 4/6 — Configuring Hardware Preset & .env"
+Write-Step -Current 4 -Total 6 -Title "Configuring Hardware Preset & .env"
 
 $presetKey = $hw.RecommendedPreset
 if (-not $DryRun) {
-    Write-Host "Available hardware presets:"
-    Write-Host "  [1] cpu-only       — No GPU / < 4 GB VRAM (4K context)"
-    Write-Host "  [2] vram-4-6gb     — 4-6 GB VRAM GPU (4K context, Q8 KV cache)"
-    Write-Host "  [3] vram-8gb       — 8 GB VRAM GPU (8K context, Flash Attention, Q8 KV cache)"
-    Write-Host "  [4] vram-12-16gb   — 12-16 GB VRAM GPU (16K context, Flash Attention, Q8 KV cache)"
-    Write-Host "  [5] vram-24gb-plus — 24 GB+ VRAM GPU (32K context, 2 parallel slots)"
-    $presetChoice = Read-Host "Press Enter to accept recommended [$presetKey], or pick 1-5"
+    Write-Host "  Choose a hardware tuning preset:" -ForegroundColor White
+    Write-Host "    [1] cpu-only        No GPU / < 4 GB VRAM   (4K context)"
+    Write-Host "    [2] vram-4-6gb      4-6 GB VRAM GPU        (4K context, Q8 KV cache)"
+    Write-Host "    [3] vram-8gb        8 GB VRAM GPU          (8K context, Flash Attn, Q8 KV)"
+    Write-Host "    [4] vram-12-16gb    12-16 GB VRAM GPU      (16K context, Flash Attn, Q8 KV)"
+    Write-Host "    [5] vram-24gb-plus  24 GB+ VRAM GPU        (32K context, 2 parallel slots)"
+    $presetChoice = Read-Prompt "Press Enter for recommended [$presetKey], or pick 1-5"
     switch ($presetChoice) {
         "1" { $presetKey = "cpu-only" }
         "2" { $presetKey = "vram-4-6gb" }
@@ -237,21 +230,21 @@ $pNoCloud     = (Read-EnvValue $presetFile "OLLAMA_NO_CLOUD"); if (-not $pNoClou
 $pFlashAttn   = (Read-EnvValue $presetFile "OLLAMA_FLASH_ATTENTION"); if (-not $pFlashAttn) { $pFlashAttn = "1" }
 $pKvCache     = (Read-EnvValue $presetFile "OLLAMA_KV_CACHE_TYPE"); if (-not $pKvCache) { $pKvCache = "q8_0" }
 
-Write-Info "Selected preset  : $presetKey"
-Write-Info "Compose stack    : $composeFile"
-Write-Info "Ollama mode/URL  : $ollamaMode ($ollamaBaseUrl)"
-Write-Info "Open WebUI URL   : http://${webuiBindAddr}:${webuiPort}"
-Write-Info "Ollama tuning    : context=$pContext, flash_attn=$pFlashAttn, kv_cache=$pKvCache, keep_alive=$pKeepAlive"
+Write-Host ""
+Write-Kv -Label "Preset" -Value $presetKey
+Write-Kv -Label "Compose Stack" -Value $composeFile
+Write-Kv -Label "Ollama Mode" -Value "$ollamaMode ($ollamaBaseUrl)"
+Write-Kv -Label "Open WebUI URL" -Value "http://${webuiBindAddr}:${webuiPort}"
+Write-Kv -Label "Ollama Tuning" -Value "context=$pContext, flash_attn=$pFlashAttn, kv_cache=$pKvCache, keep_alive=$pKeepAlive"
 
 if ($DryRun) {
-    Write-Header "Step 5/6 — Service Launch (Skipped in Dry-Run)"
+    Write-Step -Current 5 -Total 6 -Title "Service Launch (Skipped in Dry-Run)"
     Write-Info "[Dry-Run] Would write UTF-8 (no BOM) .env and run: docker compose up -d"
 
-    Write-Header "Step 6/6 — Compatible Models Preview (from models/catalog.json)"
+    Write-Step -Current 6 -Total 6 -Title "Compatible Models Preview (models/catalog.json)"
     & (Join-Path $RepoRoot "scripts\select-model.ps1") -List
 
-    Write-Header "Dry-Run Complete"
-    Write-Ok "No files or containers were modified. Run '.\setup.bat' when ready."
+    Write-Banner -Title "Dry-Run Complete" -Subtitle "No changes were made. Run .\setup.bat whenever you're ready!" -BorderColor Green
     exit 0
 }
 
@@ -309,13 +302,14 @@ ANONYMIZED_TELEMETRY=false
 "@
 
 Write-Utf8NoBom -Path $EnvFile -Content $envContent
-Write-Ok "Wrote $EnvFile (UTF-8 without BOM)."
+Write-Ok "Saved local configuration to .env (UTF-8 without BOM)."
 
 # ------------------------------------------------------------------------------
-# Step 5: Launch Services & Wait for Health
+# Step 5: Launch Services & Wait with Spinner
 # ------------------------------------------------------------------------------
-Write-Header "Step 5/6 — Starting Local AI Stack"
-Write-Info "Pulling/starting Docker services (first run may take a few minutes)..."
+Write-Step -Current 5 -Total 6 -Title "Starting Local AI Stack"
+Write-Info "Starting Docker services (first image pull may take a few minutes)..."
+Write-Host ""
 
 Push-Location $RepoRoot
 try {
@@ -327,62 +321,54 @@ try {
 } finally {
     Pop-Location
 }
+Write-Host ""
 
 $ollamaCheckUrl = "http://127.0.0.1:$ollamaPort"
-Write-Info "Waiting for Ollama API at $ollamaCheckUrl ..."
-$waited = 0
-while (-not (Test-OllamaResponding -BaseUrl $ollamaCheckUrl)) {
-    if ($waited -ge 60) {
-        Write-Warn "Ollama did not respond within 60s. Check logs: docker compose logs ollama"
-        break
-    }
-    Start-Sleep -Seconds 2
-    $waited += 2
-}
-if (Test-OllamaResponding -BaseUrl $ollamaCheckUrl) {
+$ollamaRes = Wait-ForUrl -Url "$ollamaCheckUrl/api/version" -Label "Waiting for Ollama API ($ollamaCheckUrl)..." -MaxSeconds 60
+if ($ollamaRes.Ready) {
     Write-Ok "Ollama API is ready!"
+} else {
+    Write-Warn "Ollama did not respond within 60s. Check logs: docker compose logs ollama"
 }
 
 $webuiCheckUrl = "http://127.0.0.1:$webuiPort"
-Write-Info "Waiting for Open WebUI at $webuiCheckUrl/health ..."
-Write-Info "(First boot downloads Open WebUI's local embedding model & initializes DB — usually 1-4 minutes once.)"
-$waited = 0
-while (-not (Test-WebUiResponding -BaseUrl $webuiCheckUrl)) {
-    if ($waited -ge 300) {
-        Write-Warn "Open WebUI is still starting after 300s. Check logs: docker compose logs -f open-webui"
-        break
+Write-Info "First launch initializes the local DB & embedding model (~1-4 min once)."
+$webuiRes = Wait-ForUrl -Url "$webuiCheckUrl/health" -Label "Initializing Open WebUI ($webuiCheckUrl)..." -MaxSeconds 300
+if ($webuiRes.Ready) {
+    if ($webuiRes.Elapsed -gt 0) {
+        $dur = Format-Duration -Seconds $webuiRes.Elapsed
+        Write-Ok "Open WebUI is healthy and ready! ($dur)"
+    } else {
+        Write-Ok "Open WebUI is healthy and ready!"
     }
-    Start-Sleep -Seconds 3
-    $waited += 3
-    if ($waited % 15 -eq 0) {
-        Write-Info "Still initializing Open WebUI (${waited}s elapsed)..."
-    }
-}
-if (Test-WebUiResponding -BaseUrl $webuiCheckUrl) {
-    Write-Ok "Open WebUI is healthy and ready!"
+} else {
+    Write-Warn "Open WebUI is still starting after 5 min. Follow logs: docker compose logs -f open-webui"
 }
 
 # ------------------------------------------------------------------------------
 # Step 6: Hardware-Matched Model Selection & Download
 # ------------------------------------------------------------------------------
-Write-Header "Step 6/6 — Select AI Model(s) to Download"
+Write-Step -Current 6 -Total 6 -Title "Select AI Model(s) to Download"
 & (Join-Path $RepoRoot "scripts\select-model.ps1")
 
 # ------------------------------------------------------------------------------
-# Completion Summary
+# Polished Completion Card
 # ------------------------------------------------------------------------------
-Write-Header "Setup Complete!"
-Write-Host "  Open WebUI URL : http://${webuiBindAddr}:${webuiPort}" -ForegroundColor Green
-Write-Host "  Ollama Mode    : $ollamaMode ($ollamaBaseUrl)"
-Write-Host "  Hardware Preset: $presetKey"
+Write-Banner -Title "Setup Complete - Your Local AI Is Ready!" -Subtitle "Everything is running locally on 127.0.0.1." -BorderColor Green
+
+Write-Kv -Label "Open WebUI" -Value "http://${webuiBindAddr}:${webuiPort}" -ValueColor Green
+Write-Kv -Label "Ollama API" -Value "$ollamaMode ($ollamaBaseUrl)"
+Write-Kv -Label "Hardware Preset" -Value $presetKey
+
 Write-Host ""
-Write-Host "First-time login note:" -ForegroundColor Yellow
-Write-Host "  When you open http://${webuiBindAddr}:${webuiPort}, Open WebUI asks you to create an Admin account."
-Write-Host "  This account is stored 100% locally in your Docker volume — nothing is sent to the cloud."
+Write-Host "  $($script:SymInfo) First-time login note:" -ForegroundColor Yellow
+Write-Host "    Create your Admin account at http://${webuiBindAddr}:${webuiPort}."
+Write-Host "    It is stored 100% locally in your Docker volume - nothing goes to the cloud."
 Write-Host ""
-Write-Host "Useful day-2 commands:" -ForegroundColor Cyan
-Write-Host "  Add or remove models : .\scripts\select-model.bat"
-Write-Host "  Check health & GPU   : .\scripts\doctor.bat"
-Write-Host "  Update containers    : .\scripts\update.bat"
-Write-Host "  Stop / Start / Logs  : docker compose down  |  up -d  |  logs -f"
-Write-Host "  Full control guide   : docs\USAGE.md"
+Write-Host "  Everyday Commands:" -ForegroundColor White
+Write-Kv -Label "Manage models" -Value ".\scripts\select-model.bat"
+Write-Kv -Label "Health & GPU" -Value ".\scripts\doctor.bat"
+Write-Kv -Label "Update stack" -Value ".\scripts\update.bat"
+Write-Kv -Label "Stop / Start" -Value "docker compose down  |  docker compose up -d"
+Write-Kv -Label "Control guide" -Value "docs\USAGE.md"
+Write-Host ""

@@ -1,5 +1,5 @@
 ﻿# ==============================================================================
-# local-ai-starter — System & Stack Doctor (Windows PowerShell)
+# local-ai-starter - System & Stack Doctor (Windows PowerShell)
 # ==============================================================================
 $ErrorActionPreference = "Continue"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -11,8 +11,9 @@ function Pass { param([string]$m) Write-Ok $m; $script:pass++ }
 function Warn { param([string]$m) Write-Warn $m; $script:warn++ }
 function Fail { param([string]$m) Write-Err $m; $script:fail++ }
 
-Write-Header "local-ai-starter — System & Stack Doctor (Windows)"
+Write-Banner -Title "local-ai-starter Doctor" -Subtitle "System, Docker, Security, GPU Offload & Service Health Check"
 
+Write-Header "System & Hardware"
 $hw = Get-HardwareInfo
 Pass "OS: Windows | RAM: $($hw.SystemRamGb) GB | GPU: $($hw.GpuName) ($($hw.VramGb) GB VRAM)"
 Write-Info "Recommended hardware preset: $($hw.RecommendedPreset)"
@@ -20,6 +21,7 @@ Write-Info "Recommended hardware preset: $($hw.RecommendedPreset)"
 $freeGb = Get-FreeDiskGb -TargetPath $RepoRoot
 if ($freeGb -ge 10) { Pass "Free disk space: ~$freeGb GB" } else { Warn "Low free disk space: ~$freeGb GB" }
 
+Write-Header "Docker & Local Configuration"
 if (Test-DockerReady) {
     Pass "Docker Desktop and Compose v2 are operational."
 } else {
@@ -31,7 +33,7 @@ $ollamaPort = "11434"
 $webuiPort = "3000"
 
 if (Test-Path -LiteralPath $envFile) {
-    Pass "Found local configuration: $envFile"
+    Pass "Found local configuration: .env"
     $p = Read-EnvValue $envFile "OLLAMA_PORT"; if ($p) { $ollamaPort = $p }
     $w = Read-EnvValue $envFile "WEBUI_PORT"; if ($w) { $webuiPort = $w }
     $bind = Read-EnvValue $envFile "WEBUI_BIND_ADDR"
@@ -59,13 +61,17 @@ if (Test-Path -LiteralPath $envFile) {
     Warn "No .env file found yet (run .\setup.bat first). Checking default ports 11434 & 3000..."
 }
 
+Write-Header "Services & GPU Offload"
 $ollamaUrl = "http://127.0.0.1:$ollamaPort"
 if (Test-OllamaResponding -BaseUrl $ollamaUrl) {
     Pass "Ollama API responding at $ollamaUrl"
-    Write-Info "Installed models:"
+    Write-Host ""
+    Write-Host "  Installed models:" -ForegroundColor White
     Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("list") | Out-Null
-    Write-Info "Loaded models (GPU/CPU offload check via 'ollama ps'):"
+    Write-Host ""
+    Write-Host "  Currently loaded models (GPU/CPU offload via 'ollama ps'):" -ForegroundColor White
     Invoke-OllamaCmd -RepoRoot $RepoRoot -OllamaArgs @("ps") | Out-Null
+    Write-Host ""
 } else {
     Warn "Ollama API is not responding at $ollamaUrl."
 }
@@ -78,11 +84,19 @@ if (Test-WebUiResponding -BaseUrl $webuiUrl) {
 }
 
 if (Test-Path -LiteralPath $envFile) {
-    Write-Info "local-ai-starter container status:"
+    Write-Host ""
+    Write-Host "  Project containers:" -ForegroundColor White
     Push-Location $RepoRoot
     try { & docker compose ps } finally { Pop-Location }
 }
 
-Write-Header "Doctor Summary"
-Write-Host "  Passed: $pass  |  Warnings: $warn  |  Failed: $fail"
+$rule = $script:BoxH * 68
+Write-Host ""
+Write-Host $rule -ForegroundColor DarkGray
+Write-Host "  $($script:SymOk) $pass passed    " -ForegroundColor Green -NoNewline
+Write-Host "$($script:SymWarn) $warn warnings    " -ForegroundColor Yellow -NoNewline
+Write-Host "$($script:SymErr) $fail failed" -ForegroundColor Red
+Write-Host $rule -ForegroundColor DarkGray
+Write-Host ""
+
 if ($fail -gt 0) { exit 1 }

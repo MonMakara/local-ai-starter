@@ -1,16 +1,173 @@
 ﻿# ==============================================================================
-# local-ai-starter — Shared PowerShell Library (Windows PowerShell 5.1 & 7+)
+# local-ai-starter - Shared PowerShell Library (Windows PowerShell 5.1 & 7+)
 # ==============================================================================
+# Source is kept pure ASCII so Windows PowerShell 5.1 never misreads UTF-8
+# without BOM; Unicode symbols are emitted via [char] when console supports UTF-8.
 
-function Write-Info   { param([string]$Msg) Write-Host "[INFO] $Msg" -ForegroundColor Cyan }
-function Write-Ok     { param([string]$Msg) Write-Host "[ OK ] $Msg" -ForegroundColor Green }
-function Write-Warn   { param([string]$Msg) Write-Host "[WARN] $Msg" -ForegroundColor Yellow }
-function Write-Err    { param([string]$Msg) Write-Host "[FAIL] $Msg" -ForegroundColor Red }
+$script:UseUtf8 = $false
+try {
+    if ([Console]::OutputEncoding.CodePage -eq 65001 -or $env:WT_SESSION) {
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        $script:UseUtf8 = $true
+    }
+} catch {
+    $script:UseUtf8 = $false
+}
+
+if ($script:UseUtf8) {
+    $script:SymOk     = [string][char]0x2714
+    $script:SymInfo   = [string][char]0x2139
+    $script:SymWarn   = [string][char]0x25B2
+    $script:SymErr    = [string][char]0x2716
+    $script:SymPrompt = [string][char]0x276F
+    $script:SymBullet = [string][char]0x2022
+    $script:SymFit    = [string][char]0x25CF
+    $script:SymTight  = [string][char]0x25D0
+    $script:SymLarge  = [string][char]0x25CB
+    $script:BoxTL     = [string][char]0x256D
+    $script:BoxTR     = [string][char]0x256E
+    $script:BoxBL     = [string][char]0x2570
+    $script:BoxBR     = [string][char]0x256F
+    $script:BoxH      = [string][char]0x2500
+    $script:BoxV      = [string][char]0x2502
+    $script:BarFull   = [string][char]0x2588
+    $script:BarEmpty  = [string][char]0x2591
+} else {
+    $script:SymOk     = "[OK]"
+    $script:SymInfo   = "[i]"
+    $script:SymWarn   = "[!]"
+    $script:SymErr    = "[X]"
+    $script:SymPrompt = ">"
+    $script:SymBullet = "-"
+    $script:SymFit    = "*"
+    $script:SymTight  = "~"
+    $script:SymLarge  = "x"
+    $script:BoxTL     = "+"
+    $script:BoxTR     = "+"
+    $script:BoxBL     = "+"
+    $script:BoxBR     = "+"
+    $script:BoxH      = "-"
+    $script:BoxV      = "|"
+    $script:BarFull   = "#"
+    $script:BarEmpty  = "-"
+}
+
+function Write-Banner {
+    param(
+        [string]$Title,
+        [string]$Subtitle = "",
+        [ConsoleColor]$BorderColor = [ConsoleColor]::Cyan
+    )
+    $width = 66
+    $border = $script:BoxH * $width
+    Write-Host ""
+    Write-Host "$($script:BoxTL)$border$($script:BoxTR)" -ForegroundColor $BorderColor
+    Write-Host "$($script:BoxV)  " -ForegroundColor $BorderColor -NoNewline
+    Write-Host ("{0,-62}" -f $Title) -ForegroundColor White -NoNewline
+    Write-Host "  $($script:BoxV)" -ForegroundColor $BorderColor
+    if (-not [string]::IsNullOrWhiteSpace($Subtitle)) {
+        Write-Host "$($script:BoxV)  " -ForegroundColor $BorderColor -NoNewline
+        Write-Host ("{0,-62}" -f $Subtitle) -ForegroundColor DarkGray -NoNewline
+        Write-Host "  $($script:BoxV)" -ForegroundColor $BorderColor
+    }
+    Write-Host "$($script:BoxBL)$border$($script:BoxBR)" -ForegroundColor $BorderColor
+    Write-Host ""
+}
+
+function Write-Step {
+    param(
+        [int]$Current,
+        [int]$Total,
+        [string]$Title
+    )
+    $bar = ($script:BarFull * $Current) + ($script:BarEmpty * ($Total - $Current))
+    $rule = $script:BoxH * 68
+    Write-Host ""
+    Write-Host "Step $Current/$Total  " -ForegroundColor Cyan -NoNewline
+    Write-Host "[$bar]  " -ForegroundColor Green -NoNewline
+    Write-Host $Title -ForegroundColor White
+    Write-Host $rule -ForegroundColor DarkGray
+}
+
 function Write-Header {
     param([string]$Title)
+    $rule = $script:BoxH * 68
     Write-Host ""
     Write-Host $Title -ForegroundColor Cyan
-    Write-Host ("-" * 72)
+    Write-Host $rule -ForegroundColor DarkGray
+}
+
+function Write-Kv {
+    param(
+        [string]$Label,
+        [string]$Value,
+        [ConsoleColor]$ValueColor = [ConsoleColor]::Gray
+    )
+    Write-Host "  $($script:SymBullet) " -ForegroundColor DarkGray -NoNewline
+    Write-Host ("{0,-18} " -f $Label) -ForegroundColor White -NoNewline
+    Write-Host $Value -ForegroundColor $ValueColor
+}
+
+function Read-Prompt {
+    param([string]$Label)
+    Write-Host ""
+    Write-Host "  $($script:SymPrompt) " -ForegroundColor Cyan -NoNewline
+    return (Read-Host $Label)
+}
+
+function Write-Info { param([string]$Msg) Write-Host "  $($script:SymInfo) " -ForegroundColor Cyan -NoNewline; Write-Host $Msg }
+function Write-Ok   { param([string]$Msg) Write-Host "  $($script:SymOk) " -ForegroundColor Green -NoNewline; Write-Host $Msg }
+function Write-Warn { param([string]$Msg) Write-Host "  $($script:SymWarn) " -ForegroundColor Yellow -NoNewline; Write-Host $Msg }
+function Write-Err  { param([string]$Msg) Write-Host "  $($script:SymErr) " -ForegroundColor Red -NoNewline; Write-Host $Msg }
+
+function Format-Duration {
+    param([int]$Seconds)
+    $mins = [int][Math]::Floor($Seconds / 60)
+    $rem = $Seconds % 60
+    if ($mins -gt 0) { return ("{0}m {1:D2}s" -f $mins, $rem) }
+    return ("{0}s" -f $Seconds)
+}
+
+function Wait-ForUrl {
+    param(
+        [string]$Url,
+        [string]$Label,
+        [int]$MaxSeconds = 180
+    )
+    $frames = if ($script:UseUtf8) {
+        @([char]0x280B, [char]0x2819, [char]0x2839, [char]0x2838, [char]0x283C, [char]0x2834, [char]0x2826, [char]0x2827, [char]0x2807, [char]0x280F)
+    } else {
+        @('|', '/', '-', '\')
+    }
+
+    $elapsed = 0
+    $idx = 0
+    $isInteractive = -not [Console]::IsOutputRedirected
+
+    while (-not (Test-HttpOk -Url $Url)) {
+        if ($elapsed -ge $MaxSeconds) {
+            if ($isInteractive) { Write-Host "`r$(' ' * 78)`r" -NoNewline }
+            return [PSCustomObject]@{ Ready = $false; Elapsed = $elapsed }
+        }
+        if ($isInteractive) {
+            $frame = $frames[$idx % $frames.Count]
+            $dur = Format-Duration -Seconds $elapsed
+            Write-Host "`r  $frame $Label ($dur elapsed)   " -ForegroundColor Cyan -NoNewline
+            Start-Sleep -Seconds 1
+            $elapsed += 1
+            $idx += 1
+        } else {
+            if ($elapsed -gt 0 -and ($elapsed % 15 -eq 0)) {
+                $dur = Format-Duration -Seconds $elapsed
+                Write-Info "$Label ($dur elapsed)..."
+            }
+            Start-Sleep -Seconds 3
+            $elapsed += 3
+        }
+    }
+
+    if ($isInteractive) { Write-Host "`r$(' ' * 78)`r" -NoNewline }
+    return [PSCustomObject]@{ Ready = $true; Elapsed = $elapsed }
 }
 
 function Write-Utf8NoBom {
@@ -18,7 +175,6 @@ function Write-Utf8NoBom {
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$Content
     )
-    # Normalize to LF so Docker Compose on Windows/WSL2 parses .env cleanly without BOM or CR issues
     $normalized = $Content -replace "`r`n", "`n"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($Path, $normalized, $utf8NoBom)
@@ -138,22 +294,18 @@ function Test-DockerReady {
         return $false
     }
 
-    # Temporarily relax ErrorActionPreference so Windows PowerShell 5.1 does not
-    # turn native command stderr into a terminating NativeCommandError.
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
         & docker info 2>&1 | Out-Null
-        $infoExit = $LASTEXITCODE
-        if ($infoExit -ne 0) {
+        if ($LASTEXITCODE -ne 0) {
             Write-Err "Docker is installed, but Docker Desktop is not running."
             Write-Info "Start Docker Desktop from the Start Menu and wait until it shows 'Engine running'."
             return $false
         }
 
         & docker compose version 2>&1 | Out-Null
-        $composeExit = $LASTEXITCODE
-        if ($composeExit -ne 0) {
+        if ($LASTEXITCODE -ne 0) {
             Write-Err "Docker Compose v2 ('docker compose') is not available."
             Write-Info "Update Docker Desktop to the latest version."
             return $false
