@@ -289,11 +289,11 @@ if (Test-OllamaResponding -BaseUrl $ollamaCheckUrl) {
 
 $webuiCheckUrl = "http://127.0.0.1:$webuiPort"
 Write-Info "Waiting for Open WebUI at $webuiCheckUrl/health ..."
-Write-Info "(First boot initializes the local database & embedding model — usually 30-90 seconds once.)"
+Write-Info "(First boot downloads Open WebUI's local embedding model & initializes DB — usually 1-4 minutes once.)"
 $waited = 0
 while (-not (Test-WebUiResponding -BaseUrl $webuiCheckUrl)) {
-    if ($waited -ge 180) {
-        Write-Warn "Open WebUI is still starting after 180s. Check logs: docker compose logs -f open-webui"
+    if ($waited -ge 300) {
+        Write-Warn "Open WebUI is still starting after 300s. Check logs: docker compose logs -f open-webui"
         break
     }
     Start-Sleep -Seconds 3

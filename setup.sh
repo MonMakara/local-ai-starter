@@ -352,14 +352,14 @@ if is_ollama_responding "$OLLAMA_CHECK_URL"; then
   ok "Ollama API is ready!"
 fi
 
-# Wait for Open WebUI (first boot downloads ~90MB local embedding model & initializes SQLite)
+# Wait for Open WebUI (first boot downloads local embedding model from HuggingFace & initializes SQLite)
 WEBUI_CHECK_URL="http://127.0.0.1:${WEBUI_PORT}"
 info "Waiting for Open WebUI at ${WEBUI_CHECK_URL}/health ..."
-info "(First boot initializes the local database & embedding model — usually 30-90 seconds once.)"
+info "(First boot downloads Open WebUI's local embedding model & initializes DB — usually 1-4 minutes once.)"
 waited=0
 while ! is_webui_responding "$WEBUI_CHECK_URL"; do
-  if [ "$waited" -ge 180 ]; then
-    warn "Open WebUI is still starting after 180s. Check logs with: docker compose logs -f open-webui"
+  if [ "$waited" -ge 300 ]; then
+    warn "Open WebUI is still starting after 300s. Check logs with: docker compose logs -f open-webui"
     break
   fi
   sleep 3
